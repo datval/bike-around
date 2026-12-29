@@ -410,7 +410,7 @@ function mergeStaticGroupByMaterial(group, skipFn = null) {
     if (!mat || triLen <= 0) return;
     const batchMat = getSolidBatchMat(mat);
     const targetMat = batchMat || mat;
-    const castKey = targetMat.transparent ? (obj.castShadow ? 1 : 0) : 0;
+    const castKey = obj.castShadow ? 1 : 0;
     let matMap = buckets.get(targetMat);
     if (!matMap) {
       matMap = [null, null];
@@ -1479,6 +1479,24 @@ export function buildBuildingsAndLandmarks(worldData, terrain, textures) {
       roughness: 0.2,
     }),
     lampGlobe: new THREE.MeshStandardMaterial({ color: '#fff8e8', emissive: '#ffd58a', emissiveIntensity: 0.12, roughness: 0.22 }),
+    // Deeply recessed window glass with subtle evening interior glow + shadowed masonry reveal & Georgian wooden shutters
+    windowGlassWarm: new THREE.MeshPhysicalMaterial({
+      color: '#192832',
+      emissive: '#ffcf86',
+      emissiveIntensity: 0,
+      roughness: 0.08,
+      metalness: 0.12,
+      clearcoat: 1.0,
+      clearcoatRoughness: 0.04,
+      reflectivity: 0.95,
+      envMapIntensity: 1.82,
+    }),
+    windowRevealDark: new THREE.MeshStandardMaterial({ color: '#1b1f22', roughness: 0.94, metalness: 0.02 }),
+    shutterSage: new THREE.MeshStandardMaterial({ color: '#4d6c58', roughness: 0.78, metalness: 0.04 }),
+    shutterTeal: new THREE.MeshStandardMaterial({ color: '#2b5d5e', roughness: 0.76, metalness: 0.05 }),
+    shutterWood: new THREE.MeshStandardMaterial({ color: '#6b4931', roughness: 0.80, metalness: 0.04 }),
+    shutterCream: new THREE.MeshStandardMaterial({ color: '#ded5c0', roughness: 0.78, metalness: 0.03 }),
+    shutterBurgundy: new THREE.MeshStandardMaterial({ color: '#6e2d32', roughness: 0.78, metalness: 0.04 }),
   };
 
   const litMaterials = [
@@ -1495,6 +1513,7 @@ export function buildBuildingsAndLandmarks(worldData, terrain, textures) {
     mats.heroCentralHotel,
     mats.heroHotelArgo,
     mats.heroTskaltuboPlaza,
+    mats.windowGlassWarm,
   ];
 
   // Batched geometry buckets for non-hero context OSM buildings + varied roof trim
@@ -1516,6 +1535,19 @@ export function buildBuildingsAndLandmarks(worldData, terrain, textures) {
     'georgianStoneClean',
     'bazaarShopStall',
     'stonePlinth',
+    'warmCream',
+    'ochreStucco',
+    'peachStucco',
+    'mintStucco',
+    'sandstoneStucco',
+    'terracottaStucco',
+    'paleYellowStucco',
+    'magnoliaStucco',
+    'limestoneAshlar',
+    'weatheredConcrete',
+    'concreteGrey',
+    'crispWhite',
+    'redBrick',
   ]) {
     wallBuckets[key] = { pos: [], norm: [], uv: [], idx: [] };
   }
@@ -1834,7 +1866,27 @@ export function buildBuildingsAndLandmarks(worldData, terrain, textures) {
       endMesh.receiveShadow = true;
       roofGroup.add(endMesh);
 
-      if (isJerkinhead) {
+      // Sloped gable rake bargeboard trim & recessed attic vent/oculus on clean gable ends
+      if (!isJerkinhead) {
+        const rakeLen = Math.hypot(halfW, gh + eaveDrop);
+        for (const s of [-1, 1]) {
+          const barge = new THREE.Mesh(new THREE.BoxGeometry(0.10, 0.20, rakeLen), trimMat);
+          barge.position.set(endSide * (halfL - 0.04), (gh - eaveDrop) * 0.5 - 0.04, s * halfW * 0.5);
+          barge.rotation.x = s * slopeAng;
+          roofGroup.add(barge);
+        }
+        if (gableH >= 1.2 && spanW >= 5.2) {
+          const vx = endSide * (spanL * 0.5 + 0.02);
+          const vy = gableH * 0.44;
+          const vRing = new THREE.Mesh(new THREE.TorusGeometry(0.38, 0.065, 6, 12), trimMat);
+          vRing.rotation.y = Math.PI / 2;
+          vRing.position.set(vx + endSide * 0.04, vy, 0);
+          const vBack = new THREE.Mesh(new THREE.CylinderGeometry(0.34, 0.34, 0.06, 10), mats.windowRevealDark);
+          vBack.rotation.z = Math.PI / 2;
+          vBack.position.set(vx, vy, 0);
+          roofGroup.add(vRing, vBack);
+        }
+      } else {
         // Sloped clipped-hip triangle closing the jerkinhead top peak!
         const hipLen = Math.hypot(clipLen + overhang * 0.5, gh - gableH);
         const hipAng = Math.atan2(gh - gableH, clipLen + overhang * 0.5);
@@ -1850,26 +1902,33 @@ export function buildBuildingsAndLandmarks(worldData, terrain, textures) {
     return g;
   }
 
+  // Clean PBR plaster/stucco/stone/concrete wall skins for context buildings so 3D recessed windows,
+  // shutters, sills, lintels & balconies provide real architectural depth instead of flat 2D window wallpaper!
   const CONTEXT_HOUSE_STYLES = [
-    'georgianHouseCream',
-    'georgianHouseOchre',
-    'georgianHousePeach',
-    'georgianHouseMint',
-    'georgianHouseBalcony',
-    'georgianBrickStucco',
-    'georgianStoneClean',
+    'warmCream',
+    'ochreStucco',
+    'peachStucco',
+    'mintStucco',
+    'sandstoneStucco',
+    'paleYellowStucco',
+    'magnoliaStucco',
+    'terracottaStucco',
+    'limestoneAshlar',
   ];
   const CONTEXT_SHOP_STYLES = [
-    'bazaarShopStall',
-    'georgianStoneClean',
-    'georgianBrickStucco',
-    'georgianHouseCream',
+    'warmCream',
+    'sandstoneStucco',
+    'limestoneAshlar',
+    'ochreStucco',
+    'crispWhite',
+    'peachStucco',
   ];
   const CONTEXT_MODERN_STYLES = [
-    'georgianHouseBalcony',
-    'georgianStoneClean',
-    'stalinistGrand',
-    'sovietModernist',
+    'weatheredConcrete',
+    'concreteGrey',
+    'sandstoneStucco',
+    'warmCream',
+    'limestoneAshlar',
   ];
   const CONTEXT_ROOF_KEYS = [
     'terracotta',
@@ -1882,6 +1941,14 @@ export function buildBuildingsAndLandmarks(worldData, terrain, textures) {
     'charcoal',
     'emerald',
   ];
+  const CONTEXT_ROOF_MATS = {
+    terracotta: mats.roofTerracotta,
+    minerRust: mats.roofMinerRust,
+    lightMetal: mats.roofLightMetal,
+    charcoal: mats.roofCharcoalSeam,
+    emerald: mats.roofEmeraldGreen,
+    flat: mats.roofFlat,
+  };
 
   function hashBuildingId(id) {
     const n = Math.abs(Math.imul((id || 1) | 0, 2654435761));
@@ -1890,16 +1957,16 @@ export function buildBuildingsAndLandmarks(worldData, terrain, textures) {
 
   function pickContextStyle(b) {
     const h = hashBuildingId(b.id);
-    if (b.kind === 'church' || b.style === 'church') return 'georgianStoneClean';
-    if (b.kind === 'hotel' || b.style === 'hotel') return 'hotelModern';
+    if (b.kind === 'church' || b.style === 'church') return 'limestoneAshlar';
+    if (b.kind === 'hotel' || b.style === 'hotel') return 'warmCream';
     if (b.style === 'stalinist' || b.style === 'bathhouse') {
-      return b.ab ? 'sanatoriumRuinedOchre' : 'stalinistGrand';
+      return b.ab ? 'ochreStucco' : 'warmCream';
     }
     if (b.kind === 'commercial' && (b.heightM || 0) <= 6.8) {
       return CONTEXT_SHOP_STYLES[h % CONTEXT_SHOP_STYLES.length];
     }
     if (b.style === 'modernist' || b.kind === 'apartment' || b.kind === 'commercial' || b.kind === 'civic') {
-      if (b.ab) return 'sovietModernist';
+      if (b.ab) return 'weatheredConcrete';
       return CONTEXT_MODERN_STYLES[h % CONTEXT_MODERN_STYLES.length];
     }
     return CONTEXT_HOUSE_STYLES[h % CONTEXT_HOUSE_STYLES.length];
@@ -1934,7 +2001,7 @@ export function buildBuildingsAndLandmarks(worldData, terrain, textures) {
     terracotta_fin_hall: { skipDefaultShell: true },
     old_univermag: { sideMat: mats.heroUnivermag, frontMat: mats.heroUnivermag, roofMat: mats.roofFlat, roofMode: 'flat', skipDefaultShell: true },
     sanatorium_miner: { sideMat: mats.heroMiner, frontMat: mats.heroMiner, roofMat: mats.roofMinerRust, roofMode: 'hipped', uTile: 22, vTile: 17.5, overhang: 0.72, hipInset: 3.4 },
-    hotel_tbilisi: { sideMat: mats.heroTbilisi, frontMat: mats.heroTbilisi, roofMat: mats.roofTerracotta, roofMode: 'flat', uTile: 15, vTile: 19.5 },
+    hotel_tbilisi: { sideMat: mats.warmCream, frontMat: mats.warmCream, roofMat: mats.roofTerracotta, roofMode: 'flat' },
 
     // --- AKAKI TSERETELI ST NEIGHBORS & MERTSKHALI CORRIDOR ---
     tsereteli_1_retail: { sideMat: mats.crispWhite, frontMat: mats.heroTsereteli1WhiteHall, roofMat: mats.roofLightMetal, roofMode: 'hipped', singleFront: true, overhang: 0.56 },
@@ -1951,22 +2018,19 @@ export function buildBuildingsAndLandmarks(worldData, terrain, textures) {
       heightOverride: 4.8,
     },
     tone_bakery_26maisi: {
-      sideMat: mats.georgianHouseCream,
-      frontMat: mats.georgianHouseCream,
+      sideMat: mats.warmCream,
+      frontMat: mats.warmCream,
       sideFront: { bearingDeg: 339, mat: mats.bazaarShopStall, minDot: 0.72 },
       roofMat: mats.roofTerracotta,
       roofMode: 'hipped',
-      uTile: 8,
-      vTile: 4.8,
       heightOverride: 4.8,
     },
 
     // --- ALL 44+ LADO AVALIANI STREET & IMERETI SQUARE BUILDINGS (11 Generic Leaks FIXED!) ---
-    avaliani_miner_corner_wall: { sideMat: mats.georgianHouseOchre, frontMat: mats.georgianHouseOchre, roofMat: mats.roofLightMetal, roofMode: 'hipped', uTile: 10.5, vTile: 6.4 },
+    avaliani_miner_corner_wall: { sideMat: mats.ochreStucco, frontMat: mats.ochreStucco, roofMat: mats.roofLightMetal, roofMode: 'hipped' },
     avaliani_house_ochre_stairs: {
       sideMat: mats.ochreStucco,
       frontMat: mats.heroHouseOchreStairs,
-      sideFront: { bearingDeg: 179, mat: mats.georgianHouseOchre, minDot: 0.72, tileMeters: 10.5 },
       roofMat: mats.roofLightMetal,
       roofMode: 'hipped',
       singleFront: true,
@@ -1976,7 +2040,7 @@ export function buildBuildingsAndLandmarks(worldData, terrain, textures) {
     avaliani_house_terracotta_gable: { sideMat: mats.terracottaStucco, frontMat: mats.heroHouseTerracottaGable, roofMat: mats.roofCharcoalSeam, roofMode: 'gabled', singleFront: true, frontMode: 'streetEdgeOnly' },
     avaliani_house_terracotta_hip: { sideMat: mats.warmCream, frontMat: mats.heroHouseTerracottaHip, roofMat: mats.roofTerracotta, roofMode: 'hipped', singleFront: true },
     avaliani_house_mint_bay: { sideMat: mats.mintStucco, frontMat: mats.heroHouseMintBay, roofMat: mats.roofLightMetal, roofMode: 'hipped', singleFront: true, frontMode: 'allFront' },
-    avaliani_charcoal_gable: { sideMat: mats.georgianHousePeach, frontMat: mats.georgianHousePeach, roofMat: mats.roofDarkCharcoal, roofMode: 'gabled', uTile: 8, vTile: 4.5 },
+    avaliani_charcoal_gable: { sideMat: mats.peachStucco, frontMat: mats.peachStucco, roofMat: mats.roofDarkCharcoal, roofMode: 'gabled' },
     avaliani_house_beige_long: { sideMat: mats.warmCream, frontMat: mats.heroHouseBeigeLong, roofMat: mats.roofCharcoalSeam, roofMode: 'hipped', singleFront: true },
     khinkali_house: { sideMat: mats.stonePlinth, frontMat: mats.heroKhinkali, roofMat: mats.roofFlat, roofMode: 'flat', singleFront: true },
     central_hotel_migel: {
@@ -1988,8 +2052,8 @@ export function buildBuildingsAndLandmarks(worldData, terrain, textures) {
       singleFront: true,
       frontMode: 'streetEdgeOnly',
     },
-    avaliani_rear_outbuilding: { sideMat: mats.georgianStoneClean, frontMat: mats.georgianHouseCream, roofMat: mats.roofTerracotta, roofMode: 'hipped', uTile: 8, vTile: 4.6, heightOverride: 4.6 },
-    avaliani_concrete_block: { sideMat: mats.heroAvalianiConcrete, frontMat: mats.heroAvalianiConcrete, roofMat: mats.roofFlat, roofMode: 'flat', uTile: 12, vTile: 9.2 },
+    avaliani_rear_outbuilding: { sideMat: mats.warmCream, frontMat: mats.warmCream, roofMat: mats.roofTerracotta, roofMode: 'hipped', heightOverride: 4.6 },
+    avaliani_concrete_block: { sideMat: mats.weatheredConcrete, frontMat: mats.weatheredConcrete, roofMat: mats.roofFlat, roofMode: 'flat' },
     nikora: { sideMat: mats.maroonMetal, frontMat: mats.heroNikora, roofMat: mats.roofFlat, roofMode: 'flat', singleFront: true },
     silknet_white: {
       sideMat: mats.crispWhite,
@@ -2019,11 +2083,11 @@ export function buildBuildingsAndLandmarks(worldData, terrain, textures) {
       overhang: 0.78,
       singleFront: true,
     },
-    magniti_rear_wing: { sideMat: mats.heroMagnitiRear, frontMat: mats.heroMagnitiRear, roofMat: mats.roofBurgundyMetal, roofMode: 'hipped', uTile: 12, vTile: 10.2 },
+    magniti_rear_wing: { sideMat: mats.sandstoneStucco, frontMat: mats.sandstoneStucco, roofMat: mats.roofBurgundyMetal, roofMode: 'hipped' },
     public_school_avaliani: { sideMat: mats.limestoneAshlar, frontMat: mats.heroPublicSchool, roofMat: mats.roofFlat, roofMode: 'flat', singleFront: true, frontMode: 'streetEdgeOnly' },
     bank_of_georgia_sesili: { sideMat: mats.warmCream, frontMat: mats.heroBankOfGeorgiaSesili, roofMat: mats.roofBurgundyMetal, roofMode: 'hipped', overhang: 0.65, singleFront: true },
     market_sesili: { sideMat: mats.sesiliWeatheredPlaster, frontMat: mats.heroSesili, roofMat: mats.roofFlat, roofMode: 'flat', singleFront: true, uTile: 5.5, vTile: 4.5 },
-    avaliani_courtyard_block: { sideMat: mats.georgianHouseBalcony, frontMat: mats.georgianHouseCream, roofMat: mats.roofTerracotta, roofMode: 'hipped', uTile: 11, vTile: 7.5 },
+    avaliani_courtyard_block: { sideMat: mats.warmCream, frontMat: mats.warmCream, roofMat: mats.roofTerracotta, roofMode: 'hipped' },
     credo_bank_imereti: { sideMat: mats.warmCream, frontMat: mats.heroLukaMagiguga, roofMat: mats.roofMinerRust, roofMode: 'hipped', overhang: 0.72, singleFront: true, heightOverride: 8.6 },
     nikala_hotel: { sideMat: mats.heroNikalaHotel, frontMat: mats.heroNikalaHotel, roofMat: mats.roofEmeraldGreen, roofMode: 'hipped', skipDefaultShell: true },
     tskaltubo_market_hall: { sideMat: mats.heroMarketGlass, frontMat: mats.heroMarketGlass, roofMat: mats.roofAsbestos, roofMode: 'barrel_vault', skipDefaultShell: true },
@@ -2040,9 +2104,9 @@ export function buildBuildingsAndLandmarks(worldData, terrain, textures) {
     bazaar_merlin_salon: { sideMat: mats.warmCream, frontMat: mats.heroMerlin, roofMat: mats.roofAsbestos, roofMode: 'flat', singleFront: true },
     bazaar_beer_gallery: { sideMat: mats.peachStucco, frontMat: mats.heroBeerGallery, roofMat: mats.roofBurgundyMetal, roofMode: 'gabled', gableAxis: 'u', singleFront: true },
     bazaar_dental_pepsi_produce: { sideMat: mats.crispWhite, frontMat: mats.heroBazaarDentalPepsi, roofMat: mats.roofFlat, roofMode: 'flat', singleFront: true, frontMode: 'streetEdgeOnly' },
-    bazaar_hall_west: { sideMat: mats.heroBazaarHallWest, frontMat: mats.heroBazaarHallWest, roofMat: mats.roofTerracotta, roofMode: 'hipped', singleFront: true, frontMode: 'streetEdgeOnly', uTile: 16, vTile: 7.4, hipInset: 2.2 },
-    market_west_annex_2f: { sideMat: mats.georgianStoneClean, frontMat: mats.heroWestStoneHall, roofMat: mats.roofAsbestos, roofMode: 'flat', uTile: 9.5, vTile: 3.15 },
-    busstation_annex: { sideMat: mats.heroBusstationAnnex, frontMat: mats.heroBusstationAnnex, roofMat: mats.roofFlat, roofMode: 'flat', uTile: 8, vTile: 3.8 },
+    bazaar_hall_west: { sideMat: mats.warmCream, frontMat: mats.heroBazaarHallWest, roofMat: mats.roofTerracotta, roofMode: 'hipped', singleFront: true, frontMode: 'streetEdgeOnly', hipInset: 2.2 },
+    market_west_annex_2f: { sideMat: mats.limestoneAshlar, frontMat: mats.heroWestStoneHall, roofMat: mats.roofAsbestos, roofMode: 'flat' },
+    busstation_annex: { sideMat: mats.weatheredConcrete, frontMat: mats.weatheredConcrete, roofMat: mats.roofFlat, roofMode: 'flat' },
     busstation_butano: {
       sideMat: mats.butanoMint,
       frontMat: mats.heroButanoWall,
@@ -2053,29 +2117,29 @@ export function buildBuildingsAndLandmarks(worldData, terrain, textures) {
     },
     avaliani_west_stone_hall: { sideMat: mats.weatheredConcrete, frontMat: mats.heroWestStoneHall, roofMat: mats.roofAsbestos, roofMode: 'flat', singleFront: true },
     avaliani_south_maroon_fence: { sideMat: mats.warmCream, frontMat: mats.heroHouseTerracottaHip, roofMat: mats.roofLightMetal, roofMode: 'hipped', singleFront: true },
-    avaliani_south_hedge_house: { sideMat: mats.heroHouseRedTerracotta, frontMat: mats.heroHouseRedTerracotta, roofMat: mats.roofAsbestos, roofMode: 'gabled', singleFront: true },
+    avaliani_south_hedge_house: { sideMat: mats.terracottaStucco, frontMat: mats.heroHouseRedTerracotta, roofMat: mats.roofAsbestos, roofMode: 'gabled', singleFront: true },
     avaliani_west_peach_house: { sideMat: mats.peachStucco, frontMat: mats.heroWestPeachHouse, roofMat: mats.roofAsbestos, roofMode: 'gabled', gableAxis: 'v', singleFront: true },
 
     // --- ALL NAMED P0 PERIMETER LANDMARKS & HISTORIC SANATORIUMS / BATHHOUSES ---
     church_transfiguration: { skipDefaultShell: true },
     sports_centre: { skipDefaultShell: true },
-    community_centre: { sideMat: mats.heroCultureCentre, frontMat: mats.heroCultureCentre, roofMat: mats.roofMinerRust, roofMode: 'hipped', uTile: 18, vTile: 10.0, overhang: 0.65, hipInset: 2.8 },
+    community_centre: { sideMat: mats.warmCream, frontMat: mats.warmCream, roofMat: mats.roofMinerRust, roofMode: 'hipped', overhang: 0.65, hipInset: 2.8 },
     hotel_argo: { sideMat: mats.heroHotelArgo, frontMat: mats.heroHotelArgo, roofMat: mats.roofEmeraldGreen, roofMode: 'mansard', uTile: 14, vTile: 11.2 },
-    tskaltubo_plaza: { sideMat: mats.heroTskaltuboPlaza, frontMat: mats.heroTskaltuboPlaza, roofMat: mats.roofBurgundyMetal, roofMode: 'mansard', uTile: 16, vTile: 12.6 },
-    sanatorium_iveria: { sideMat: mats.heroSanatoriumIveria, frontMat: mats.heroSanatoriumIveria, roofMat: mats.roofMinerRust, roofMode: 'hipped', uTile: 20, vTile: 13.5, overhang: 0.68, hipInset: 3.2 },
-    sanatorium_geolog: { sideMat: mats.heroSanatoriumGeolog, frontMat: mats.heroSanatoriumGeolog, roofMat: mats.roofMinerRust, roofMode: 'hipped', uTile: 20, vTile: 13.0, overhang: 0.68, hipInset: 3.2 },
-    sanatorium_gelati: { sideMat: mats.heroSanatoriumGelati, frontMat: mats.heroSanatoriumGelati, roofMat: mats.roofMinerRust, roofMode: 'hipped', uTile: 20, vTile: 13.5, overhang: 0.72, hipInset: 3.4 },
-    sanatorium_sinatle: { sideMat: mats.heroSanatoriumSinatle, frontMat: mats.heroSanatoriumSinatle, roofMat: mats.roofMinerRust, roofMode: 'hipped', uTile: 18, vTile: 13.0, overhang: 0.65, hipInset: 2.8 },
-    sanatorium_imereti: { sideMat: mats.heroSanatoriumGeolog, frontMat: mats.heroSanatoriumIveria, roofMat: mats.roofMinerRust, roofMode: 'hipped', uTile: 20, vTile: 12.5, overhang: 0.65, hipInset: 3.0 },
-    sanatorium_metallurg: { sideMat: mats.heroSanatoriumGelati, frontMat: mats.heroSanatoriumGelati, roofMat: mats.roofMinerRust, roofMode: 'hipped', uTile: 20, vTile: 11.0, overhang: 0.68, hipInset: 3.0 },
+    tskaltubo_plaza: { sideMat: mats.warmCream, frontMat: mats.warmCream, roofMat: mats.roofBurgundyMetal, roofMode: 'mansard' },
+    sanatorium_iveria: { sideMat: mats.warmCream, frontMat: mats.warmCream, roofMat: mats.roofMinerRust, roofMode: 'hipped', overhang: 0.68, hipInset: 3.2 },
+    sanatorium_geolog: { sideMat: mats.ochreStucco, frontMat: mats.ochreStucco, roofMat: mats.roofMinerRust, roofMode: 'hipped', overhang: 0.68, hipInset: 3.2 },
+    sanatorium_gelati: { sideMat: mats.warmCream, frontMat: mats.warmCream, roofMat: mats.roofMinerRust, roofMode: 'hipped', overhang: 0.72, hipInset: 3.4 },
+    sanatorium_sinatle: { sideMat: mats.sandstoneStucco, frontMat: mats.sandstoneStucco, roofMat: mats.roofMinerRust, roofMode: 'hipped', overhang: 0.65, hipInset: 2.8 },
+    sanatorium_imereti: { sideMat: mats.ochreStucco, frontMat: mats.ochreStucco, roofMat: mats.roofMinerRust, roofMode: 'hipped', overhang: 0.65, hipInset: 3.0 },
+    sanatorium_metallurg: { sideMat: mats.warmCream, frontMat: mats.warmCream, roofMat: mats.roofMinerRust, roofMode: 'hipped', overhang: 0.68, hipInset: 3.0 },
     cafe_retro_nk: { sideMat: mats.warmCream, frontMat: mats.heroCafeRetroNk, roofMat: mats.roofCharcoalSeam, roofMode: 'hipped', singleFront: true, overhang: 0.62 },
-    rustaveli_4_block: { sideMat: mats.heroParkHotelRear, frontMat: mats.heroParkHotelRear, roofMat: mats.roofCharcoalSeam, roofMode: 'hipped', uTile: 13, vTile: 11.5, overhang: 0.58 },
-    baratashvili_south_civic: { sideMat: mats.heroBaratashviliCivic, frontMat: mats.heroBaratashviliCivic, roofMat: mats.roofFlat, roofMode: 'flat', uTile: 16, vTile: 13.0 },
-    east_modernist_block: { sideMat: mats.heroAvalianiConcrete, frontMat: mats.heroAvalianiConcrete, roofMat: mats.roofFlat, roofMode: 'flat', uTile: 14, vTile: 13.0 },
-    bathhouse_5: { sideMat: mats.heroCultureCentre, frontMat: mats.heroCultureCentre, roofMat: mats.roofCopperScallop, roofMode: 'hipped', uTile: 18, vTile: 10.5, overhang: 0.68, hipInset: 3.2 },
-    bathhouse_2: { sideMat: mats.heroSanatoriumIveria, frontMat: mats.heroSanatoriumIveria, roofMat: mats.roofMinerRust, roofMode: 'hipped', uTile: 16, vTile: 12.0, overhang: 0.62, hipInset: 2.8 },
-    bathhouse_1: { sideMat: mats.heroCultureCentre, frontMat: mats.heroCultureCentre, roofMat: mats.roofTerracotta, roofMode: 'hipped', uTile: 14, vTile: 6.8, overhang: 0.58, hipInset: 2.4 },
-    sami_datvi: { sideMat: mats.heroParkHotel, frontMat: mats.heroParkHotel, roofMat: mats.roofTerracotta, roofMode: 'hipped', uTile: 12, vTile: 8.2, overhang: 0.56 },
+    rustaveli_4_block: { sideMat: mats.warmCream, frontMat: mats.warmCream, roofMat: mats.roofCharcoalSeam, roofMode: 'hipped', overhang: 0.58 },
+    baratashvili_south_civic: { sideMat: mats.limestoneAshlar, frontMat: mats.limestoneAshlar, roofMat: mats.roofFlat, roofMode: 'flat' },
+    east_modernist_block: { sideMat: mats.weatheredConcrete, frontMat: mats.weatheredConcrete, roofMat: mats.roofFlat, roofMode: 'flat' },
+    bathhouse_5: { sideMat: mats.warmCream, frontMat: mats.warmCream, roofMat: mats.roofCopperScallop, roofMode: 'hipped', overhang: 0.68, hipInset: 3.2 },
+    bathhouse_2: { sideMat: mats.ochreStucco, frontMat: mats.ochreStucco, roofMat: mats.roofMinerRust, roofMode: 'hipped', overhang: 0.62, hipInset: 2.8 },
+    bathhouse_1: { sideMat: mats.warmCream, frontMat: mats.warmCream, roofMat: mats.roofTerracotta, roofMode: 'hipped', overhang: 0.58, hipInset: 2.4 },
+    sami_datvi: { sideMat: mats.sandstoneStucco, frontMat: mats.sandstoneStucco, roofMat: mats.roofTerracotta, roofMode: 'hipped', overhang: 0.56 },
 
     // --- 26 MAY STADIUM STRUCTURES ---
     stadium_north_grandstand: { skipDefaultShell: true },
@@ -2085,7 +2149,7 @@ export function buildBuildingsAndLandmarks(worldData, terrain, textures) {
     stadium_clubhouse: { sideMat: mats.crispWhite, frontMat: mats.crispWhite, roofMat: mats.roofCharcoalSeam, roofMode: 'hipped', overhang: 0.64, hipInset: 2.6 },
     stadium_south_gatehouse: { sideMat: mats.warmCream, frontMat: mats.warmCream, roofMat: mats.roofCharcoalSeam, roofMode: 'hipped', overhang: 0.54 },
     stadium_sw_kiosk: { sideMat: mats.crispWhite, frontMat: mats.crispWhite, roofMat: mats.roofCharcoalSeam, roofMode: 'hipped', overhang: 0.48 },
-    stadium_sw_pavilion: { sideMat: mats.heroStadiumSwPavilion, frontMat: mats.heroStadiumSwPavilion, roofMat: mats.roofTerracotta, roofMode: 'hipped', uTile: 16, vTile: 8.6, overhang: 0.65, hipInset: 2.8 },
+    stadium_sw_pavilion: { sideMat: mats.warmCream, frontMat: mats.warmCream, roofMat: mats.roofTerracotta, roofMode: 'hipped', overhang: 0.65, hipInset: 2.8 },
 
     // --- COLD LAKE / TSIVI TBA STRUCTURES ---
     lakeside_restaurant: { skipDefaultShell: true },
@@ -2292,6 +2356,56 @@ export function buildBuildingsAndLandmarks(worldData, terrain, textures) {
   const heroBuildings = [];
   const contextRoofSpecs = [];
 
+  // Precompute lightweight 2D AABBs for all buildings so 3D windows/balconies/porches
+  // skip hidden shared party walls and never clip into adjacent structures!
+  const buildingAABBs = [];
+  for (const b of worldData.buildings || []) {
+    if (!b.pts || b.pts.length < 6) continue;
+    let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
+    for (let i = 0; i < b.pts.length; i += 2) {
+      const px = b.pts[i], pz = b.pts[i + 1];
+      if (px < minX) minX = px;
+      if (px > maxX) maxX = px;
+      if (pz < minZ) minZ = pz;
+      if (pz > maxZ) maxZ = pz;
+    }
+    buildingAABBs.push({ b, minX, maxX, minZ, maxZ });
+  }
+
+  function isPointBlockedByOtherBuilding(selfB, px, pz, pad = 0.35) {
+    for (let i = 0; i < buildingAABBs.length; i++) {
+      const entry = buildingAABBs[i];
+      if (entry.b === selfB) continue;
+      if (px < entry.minX - pad || px > entry.maxX + pad || pz < entry.minZ - pad || pz > entry.maxZ + pad) continue;
+      if (pointInFlatPoly(px, pz, entry.b.pts)) return true;
+      if (pad > 0.1) {
+        if (
+          pointInFlatPoly(px + pad, pz, entry.b.pts) ||
+          pointInFlatPoly(px - pad, pz, entry.b.pts) ||
+          pointInFlatPoly(px, pz + pad, entry.b.pts) ||
+          pointInFlatPoly(px, pz - pad, entry.b.pts)
+        ) {
+          return true;
+        }
+      }
+    }
+    return false;
+  }
+
+  function isEdgeExposed(b, x0, z0, x1, z1, nx, nz, probeDist = 1.25) {
+    let blockedCount = 0;
+    for (const t of [0.25, 0.5, 0.75]) {
+      const px = x0 + (x1 - x0) * t + nx * probeDist;
+      const pz = z0 + (z1 - z0) * t + nz * probeDist;
+      if (isPointBlockedByOtherBuilding(b, px, pz, 0.25)) blockedCount++;
+    }
+    return blockedCount < 2;
+  }
+
+  function isEdgeClearForProjection(b, mx, mz, nx, nz, dist = 2.2) {
+    return !isPointBlockedByOtherBuilding(b, mx + nx * dist, mz + nz * dist, 0.45);
+  }
+
   for (const b of worldData.buildings || []) {
     if (!b.pts || b.pts.length < 6) continue;
     const holes = (b.holes || []).filter((h) => h.length >= 6);
@@ -2315,13 +2429,27 @@ export function buildBuildingsAndLandmarks(worldData, terrain, textures) {
     const isContextHip =
       !cfg && !holes.length && (b.roofStyle === 'hipped' || b.roofStyle === 'gabled') && nVerts <= 14 && (b.areaM2 ?? 999) < 720;
 
+    // Give 4-vertex residential context houses authentic Georgian roof diversity (hipped, gabled & jerkinhead!)
+    const ctxHash = hashBuildingId(b.id);
+    let ctxRoofMode = 'flat';
+    if (!cfg && isContextHip) {
+      if (nVerts === 4 && b.frontEdge && (b.areaM2 ?? 0) >= 38 && (b.areaM2 ?? 999) <= 280) {
+        const rm = ctxHash % 5;
+        ctxRoofMode = rm === 1 ? 'gabled' : rm === 3 ? 'jerkinhead' : 'hipped';
+      } else {
+        ctxRoofMode = 'hipped';
+      }
+    }
+
     const roofRise = isHippedHero
       ? Math.min(2.6, Math.max(1.3, (b.r || 10) * 0.13))
       : isMansardHero
         ? Math.min(2.4, heightM * 0.23)
-        : isContextHip
+        : ctxRoofMode === 'hipped'
           ? Math.min(2.2, Math.max(1.0, (b.r || 8) * 0.18))
-          : 0;
+          : (ctxRoofMode === 'gabled' || ctxRoofMode === 'jerkinhead')
+            ? Math.min(2.1, Math.max(1.1, (b.r || 8) * 0.17))
+            : 0;
 
     const wallTopY = Math.max(groundMaxY + 1.8, roofTopY - roofRise);
     const heights = {
@@ -2354,27 +2482,43 @@ export function buildBuildingsAndLandmarks(worldData, terrain, textures) {
       const trimBkt = (roofKey === 'charcoal' || roofKey === 'emerald' || roofKey === 'minerRust')
         ? roofBuckets.eaveTrimDark
         : roofBuckets.eaveTrim;
-      if (isContextHip) {
-        const ctxOverhang = 0.44 + (hashBuildingId(b.id) % 5) * 0.04;
+      if (ctxRoofMode === 'gabled' || ctxRoofMode === 'jerkinhead') {
+        pushFlatRoof(rb, b, wallTopY - 0.04, 0.08);
+        const ctxGable = buildGabledOrJerkinheadRoof(
+          b,
+          {
+            roofMode: ctxRoofMode,
+            roofMat: CONTEXT_ROOF_MATS[roofKey] || mats.roofTerracotta,
+            sideMat: mats[styleKey] || mats.warmCream,
+          },
+          heights
+        );
+        if (ctxGable) heroShellGroup.add(ctxGable);
+      } else if (ctxRoofMode === 'hipped') {
+        const ctxOverhang = 0.44 + (ctxHash % 5) * 0.04;
         pushOverhangingHippedRoof(rb, trimBkt, b, wallTopY, roofTopY, ctxOverhang, 0.13);
       } else {
         pushFlatRoof(rb, b, wallTopY, 0.08);
         if (!holes.length && nVerts <= 14) {
-          const outerCoping = offsetPolygonFlat(b.pts, 0.12);
-          extrudeWallRing(trimBkt, outerCoping, wallTopY - 0.12, wallTopY + 0.14, 10, 1.0);
+          const outerCoping = offsetPolygonFlat(b.pts, 0.13);
+          extrudeWallRing(trimBkt, outerCoping, wallTopY - 0.14, wallTopY + 0.18, 10, 1.0);
         }
       }
-      // Subtle 3D projecting concrete cornice / mid-floor stringcourses on multi-story context buildings
-      if (!holes.length && nVerts <= 14 && heightM >= 8.5) {
-        const corniceRing = offsetPolygonFlat(b.pts, 0.14);
-        extrudeWallRing(roofBuckets.eaveTrim, corniceRing, wallTopY - 0.34, wallTopY - 0.16, 10, 1.0);
-        if (heightM >= 11.5) {
-          const midY = plinthTopY + (wallTopY - plinthTopY) * 0.46;
+      // Subtle 3D stone plinth water-table cap + stepped cornice / mid-floor stringcourses
+      if (!holes.length && nVerts <= 14) {
+        const plinthCapRing = offsetPolygonFlat(b.pts, 0.09);
+        extrudeWallRing(wallBuckets.stonePlinth, plinthCapRing, plinthTopY - 0.14, plinthTopY + 0.06, 8, 1.0);
+        if (heightM >= 6.4) {
+          const corniceRing = offsetPolygonFlat(b.pts, 0.15);
+          extrudeWallRing(roofBuckets.eaveTrim, corniceRing, wallTopY - 0.32, wallTopY - 0.12, 10, 1.0);
+        }
+        if (heightM >= 8.2) {
+          const midY = plinthTopY + (wallTopY - plinthTopY) * (heightM >= 11.5 ? 0.36 : 0.48);
           const stringRing = offsetPolygonFlat(b.pts, 0.11);
-          extrudeWallRing(roofBuckets.eaveTrim, stringRing, midY - 0.1, midY + 0.08, 10, 1.0);
+          extrudeWallRing(roofBuckets.eaveTrim, stringRing, midY - 0.10, midY + 0.08, 10, 1.0);
         }
       }
-      contextRoofSpecs.push({ b, heights, isContextHip });
+      contextRoofSpecs.push({ b, heights, isContextHip, styleKey, roofKey, ctxRoofMode });
     }
 
     colliders.push({
@@ -2392,7 +2536,8 @@ export function buildBuildingsAndLandmarks(worldData, terrain, textures) {
   }
 
   for (const [key, bucket] of Object.entries(wallBuckets)) {
-    const m = makeBucketMesh(bucket, mats[key], true, true);
+    const wMat = mats[key];
+    const m = makeBucketMesh(bucket, wMat, true, !(wMat && wMat.userData && wMat.userData.worldTileMeters));
     if (m) root.add(m);
   }
   const roofBucketMatMap = [
@@ -3035,26 +3180,399 @@ export function buildBuildingsAndLandmarks(worldData, terrain, textures) {
     return geo;
   }
 
-  // Helper: adds rhythmic framed/arched windows, pilasters, belt courses & top cornice along any selected OSM wall edges
-  // (eliminates exposed blank side/rear hero walls using shared materials -> ZERO extra draw calls!)
+  // 5-face open-back unit box (omits invisible -Z face against building wall -> 10 tris instead of 12)
+  const unitFrontBoxGeo = (() => {
+    const g = new THREE.BoxGeometry(1, 1, 1);
+    const idx = g.index.array;
+    // BoxGeometry face order: +X (0..5), -X (6..11), +Y (12..17), -Y (18..23), +Z (24..29), -Z (30..35)
+    g.setIndex(Array.from(idx.slice(0, 30)));
+    return g;
+  })();
+  // 3-face vertical bar (+X, -X, +Z -> 6 tris) for slim spindles, vertical mullions & capped jambs
+  const unitSlimBarGeo = (() => {
+    const g = new THREE.BoxGeometry(1, 1, 1);
+    const idx = g.index.array;
+    g.setIndex([...idx.slice(0, 12), ...idx.slice(24, 30)]);
+    return g;
+  })();
+  // 3-face horizontal bar (+Y, -Y, +Z -> 6 tris) for transoms, recessed heads & front balcony rails
+  const unitHorizBarGeo = (() => {
+    const g = new THREE.BoxGeometry(1, 1, 1);
+    const idx = g.index.array;
+    g.setIndex(Array.from(idx.slice(12, 30)));
+    return g;
+  })();
+  // 4-face side rail (+X, -X, +Y, -Y -> 8 tris) for balcony return rails
+  const unitSideBarGeo = (() => {
+    const g = new THREE.BoxGeometry(1, 1, 1);
+    const idx = g.index.array;
+    g.setIndex(Array.from(idx.slice(0, 24)));
+    return g;
+  })();
+  const unitBoxGeo = new THREE.BoxGeometry(1, 1, 1);
+  const unitQuadGeo = new THREE.PlaneGeometry(1, 1);
+  const unitArchGeo = new THREE.TorusGeometry(0.5, 0.072, 3, 6, Math.PI);
+  const unitLunetteGeo = new THREE.CircleGeometry(0.5, 6, 0, Math.PI);
+  const SHUTTER_PALETTE = [mats.shutterSage, mats.shutterTeal, mats.shutterWood, mats.shutterCream, mats.shutterBurgundy];
+  const AWNING_PALETTE = [mats.burgundyAwning, mats.canopyDarkGreen, mats.canopyCharcoal, mats.terracottaFin];
+
+  function addScaledBox(parent, w, h, d, x, y, z, mat, castShadow = false, openBack = true) {
+    const m = new THREE.Mesh(openBack ? unitFrontBoxGeo : unitBoxGeo, mat);
+    m.scale.set(w, h, d);
+    m.position.set(x, y, z);
+    if (castShadow) m.castShadow = true;
+    m.receiveShadow = true;
+    parent.add(m);
+    return m;
+  }
+
+  function addSlimBar(parent, w, h, d, x, y, z, mat, castShadow = false) {
+    const m = new THREE.Mesh(unitSlimBarGeo, mat);
+    m.scale.set(w, h, d);
+    m.position.set(x, y, z);
+    if (castShadow) m.castShadow = true;
+    m.receiveShadow = true;
+    parent.add(m);
+    return m;
+  }
+
+  function addHorizBar(parent, w, h, d, x, y, z, mat, castShadow = false) {
+    const m = new THREE.Mesh(unitHorizBarGeo, mat);
+    m.scale.set(w, h, d);
+    m.position.set(x, y, z);
+    if (castShadow) m.castShadow = true;
+    m.receiveShadow = true;
+    parent.add(m);
+    return m;
+  }
+
+  function addSideBar(parent, w, h, d, x, y, z, mat) {
+    const m = new THREE.Mesh(unitSideBarGeo, mat);
+    m.scale.set(w, h, d);
+    m.position.set(x, y, z);
+    m.receiveShadow = true;
+    parent.add(m);
+    return m;
+  }
+
+  function addScaledQuad(parent, w, h, x, y, z, mat) {
+    const m = new THREE.Mesh(unitQuadGeo, mat);
+    m.scale.set(w, h, 1);
+    m.position.set(x, y, z);
+    m.receiveShadow = true;
+    parent.add(m);
+    return m;
+  }
+
+  function addBalconyRailingLean(parent, bw, bd, wx, botY, railH, mat) {
+    // Front top & bottom rails (6 tris each) + rhythmic vertical iron spindles (0.55m spacing)
+    addHorizBar(parent, bw, 0.055, 0.055, wx, botY + railH, bd - 0.05, mat);
+    addHorizBar(parent, bw, 0.045, 0.045, wx, botY + 0.08, bd - 0.05, mat);
+    const count = Math.max(3, Math.round(bw / 0.55));
+    const spH = railH - 0.08;
+    for (let i = 0; i <= count; i++) {
+      const sx = wx - bw * 0.5 + (i / count) * bw;
+      addSlimBar(parent, 0.032, spH, 0.032, sx, botY + 0.08 + spH * 0.5, bd - 0.05, mat);
+    }
+    // Left & right return side top/bottom rails (8 tris each)
+    for (const sd of [-1, 1]) {
+      const rx = wx + sd * (bw * 0.5 - 0.03);
+      addSideBar(parent, 0.05, 0.055, bd - 0.06, rx, botY + railH, bd * 0.5, mat);
+      addSideBar(parent, 0.04, 0.045, bd - 0.06, rx, botY + 0.08, bd * 0.5, mat);
+    }
+  }
+
+  /**
+   * Deeply recessed 3D architectural window assembly (wall face at z = 0, streetward +Z):
+   * - Projecting perimeter masonry/timber jambs & head casting genuine shadows onto recessed glass
+   * - Physical sky-reflecting glass seated 0.14m back inside the reveal (optional dusk warm glow)
+   * - Crisp recessed vertical mullion(s) & upper horizontal transom bar
+   * - Projecting sloped stone/concrete drip sill (+ underside corbel brackets on prominent front floors)
+   * - Molded header cornice / lintel hood (or cached semicircular archivolt + lunette)
+   * - Optional 3D louvered wooden shutters & cantilevered balcony / Soviet concrete loggia
+   */
+  function addRealisticWindow(parent, wx, wy, w, h, opts = {}) {
+    const frameMat = opts.frameMat || mats.crispWhite;
+    const sashMat = opts.sashMat || frameMat;
+    const sillMat = opts.sillMat || mats.concreteGrey;
+    const glassMat = opts.glassMat || mats.darkGlass;
+    const depth = opts.depth ?? 0.20;
+    const jambW = opts.jambW ?? 0.105;
+    const arched = Boolean(opts.arched);
+    const modernist = Boolean(opts.modernist);
+    const detailed = opts.detailed !== false;
+    const zMid = depth * 0.5 - 0.02;
+
+    // 1. Deeply recessed physical reflective glass seated inside the shadow reveal (2 tris at z = 0.045!)
+    addScaledQuad(parent, w, h, wx, wy, 0.045, glassMat);
+
+    // 2. Outer projecting reveal jambs (top/bottom buried in head & sill -> 6 tris each!) + deep lintel/head
+    addSlimBar(parent, jambW, h + jambW * 2, depth, wx - w * 0.5 - jambW * 0.5, wy, zMid, frameMat, detailed);
+    addSlimBar(parent, jambW, h + jambW * 2, depth, wx + w * 0.5 + jambW * 0.5, wy, zMid, frameMat, detailed);
+    if (!arched) {
+      if (detailed && !modernist) {
+        addHorizBar(parent, w + jambW * 2, jambW, depth, wx, wy + h * 0.5 + jambW * 0.5, zMid, frameMat, detailed);
+      } else {
+        const headD = detailed ? depth : depth + 0.06;
+        const headW = detailed ? w + jambW * 2 : w + jambW * 2 + 0.16;
+        addScaledBox(parent, headW, jambW + (detailed ? 0 : 0.04), headD, wx, wy + h * 0.5 + jambW * 0.5, headD * 0.5 - 0.02, frameMat, detailed);
+      }
+    }
+
+    // 3. Recessed vertical mullion(s) + upper horizontal transom bar (z = 0.072, inside the 0.18m reveal!)
+    const sashZ = 0.072;
+    if (w >= 1.72) {
+      addSlimBar(parent, 0.052, h, 0.045, wx - w / 6, wy, sashZ, sashMat);
+      addSlimBar(parent, 0.052, h, 0.045, wx + w / 6, wy, sashZ, sashMat);
+    } else {
+      addSlimBar(parent, 0.055, h, 0.045, wx, wy, sashZ, sashMat);
+    }
+    if (h >= 1.15) {
+      addHorizBar(parent, w, 0.05, 0.045, wx, wy + h * 0.19, sashZ, sashMat);
+    }
+
+    // 4. Projecting sloped drip sill (+ underside stone corbel brackets on prominent front lower floors)
+    const sillD = depth + 0.11;
+    addScaledBox(parent, w + jambW * 2 + 0.20, 0.095, sillD, wx, wy - h * 0.5 - 0.05, sillD * 0.5 - 0.02, sillMat, false);
+    if (opts.corbels && !opts.balcony && !opts.loggia) {
+      addScaledBox(parent, 0.10, 0.12, 0.18, wx - w * 0.36, wy - h * 0.5 - 0.15, 0.09, sillMat, false);
+      addScaledBox(parent, 0.10, 0.12, 0.18, wx + w * 0.36, wy - h * 0.5 - 0.15, 0.09, sillMat, false);
+    }
+
+    // 5. Molded header cornice / lintel hood OR cached semicircular classical archivolt + recessed lunette
+    if (arched) {
+      const archY = wy + h * 0.46;
+      const lunette = new THREE.Mesh(unitLunetteGeo, glassMat);
+      lunette.scale.set(w, w, 1);
+      lunette.position.set(wx, archY, 0.048);
+      parent.add(lunette);
+      const arch = new THREE.Mesh(unitArchGeo, frameMat);
+      arch.scale.set(w + 0.11, w + 0.11, 1.15);
+      arch.position.set(wx, archY, depth * 0.68);
+      parent.add(arch);
+      if (detailed) {
+        addScaledBox(parent, 0.17, 0.23, depth + 0.05, wx, archY + w * 0.5 + 0.07, (depth + 0.05) * 0.5 - 0.02, frameMat, false);
+      }
+    } else if (detailed && !modernist) {
+      const hoodD = depth + 0.085;
+      addScaledBox(parent, w + jambW * 2 + 0.22, 0.11, hoodD, wx, wy + h * 0.5 + jambW + 0.045, hoodD * 0.5 - 0.02, frameMat, true);
+    }
+
+    // 6. Optional 3D louvered Georgian wooden shutters hinged open beside jambs
+    if (opts.shutterMat && opts.shutterW > 0.24 && !arched && !opts.balcony && !opts.loggia) {
+      const sw = opts.shutterW;
+      for (const sd of [-1, 1]) {
+        const sg = new THREE.Group();
+        sg.position.set(wx + sd * (w * 0.5 + jambW + sw * 0.5 + 0.02), wy, 0.055);
+        sg.rotation.y = -sd * 0.11;
+        addScaledBox(sg, sw, h, 0.05, 0, 0, 0, opts.shutterMat, false);
+        addScaledQuad(sg, sw * 0.72, h * 0.80, 0, 0, 0.028, mats.windowRevealDark);
+        parent.add(sg);
+      }
+    }
+
+    // 7. Optional cantilevered balcony OR Soviet modernist concrete loggia
+    if (opts.loggia) {
+      const bw = w + 0.78;
+      const bd = 0.96;
+      const slabY = wy - h * 0.5 - 0.14;
+      addScaledBox(parent, bw, 0.18, bd, wx, slabY, bd * 0.5, sillMat, true, false);
+      addScaledBox(parent, bw, 0.84, 0.13, wx, slabY + 0.50, bd - 0.06, opts.wallMat || sillMat, true, false);
+      addHorizBar(parent, bw + 0.06, 0.055, 0.18, wx, slabY + 0.94, bd - 0.06, mats.darkIron);
+      const wingH = Math.min(2.55, h + 0.52);
+      for (const sd of [-1, 1]) {
+        addScaledBox(parent, 0.14, wingH, bd, wx + sd * (bw * 0.5 - 0.07), slabY + wingH * 0.5, bd * 0.5, opts.wallMat || sillMat, true, false);
+      }
+    } else if (opts.balcony) {
+      const bw = w + 0.76;
+      const bd = 0.88;
+      const slabY = wy - h * 0.5 - 0.14;
+      const railMat = opts.railMat || mats.darkIron;
+      addScaledBox(parent, bw, 0.17, bd, wx, slabY, bd * 0.5, sillMat, true, false);
+      if (detailed) {
+        addHorizBar(parent, bw - 0.08, 0.05, 0.08, wx, slabY - 0.11, bd - 0.10, mats.eaveTrimDark);
+      }
+      for (const sd of [-1, 1]) {
+        addScaledBox(parent, 0.13, 0.18, 0.55, wx + sd * (bw * 0.36), slabY - 0.16, 0.30, sillMat, false);
+      }
+      addBalconyRailingLean(parent, bw - 0.06, bd, wx, slabY + 0.085, 0.88, railMat);
+    }
+  }
+
+  /**
+   * Real 3D recessed residential/civic ground-floor entry doorway with paneled door,
+   * upper glazed transom fanlight, stone entry steps & bracketed sloped porch canopy.
+   */
+  function addRealisticDoorway(parent, dx, yBase, doorW, doorH, opts = {}) {
+    const frameMat = opts.frameMat || mats.crispWhite;
+    const doorMat = opts.doorMat || mats.darkTimber;
+    const canopyMat = opts.canopyMat || mats.roofCharcoalSeam;
+    const depth = 0.22;
+    const jambW = 0.13;
+    const panelH = Math.min(2.15, doorH * 0.76);
+    const transH = Math.max(0.32, doorH - panelH - 0.08);
+    const zMid = depth * 0.5 - 0.02;
+
+    addScaledBox(parent, jambW, doorH + jambW, depth, dx - doorW * 0.5 - jambW * 0.5, yBase + (doorH + jambW) * 0.5, zMid, frameMat, true);
+    addScaledBox(parent, jambW, doorH + jambW, depth, dx + doorW * 0.5 + jambW * 0.5, yBase + (doorH + jambW) * 0.5, zMid, frameMat, true);
+    addScaledBox(parent, doorW + jambW * 2 + 0.16, 0.14, depth + 0.08, dx, yBase + doorH + 0.07, (depth + 0.08) * 0.5 - 0.02, frameMat, true);
+
+    addScaledQuad(parent, doorW, panelH, dx, yBase + panelH * 0.5, 0.045, doorMat);
+    addScaledQuad(parent, doorW * 0.72, panelH * 0.34, dx, yBase + panelH * 0.28, 0.055, mats.windowRevealDark);
+    addScaledQuad(parent, doorW * 0.72, panelH * 0.34, dx, yBase + panelH * 0.72, 0.055, mats.windowRevealDark);
+    addScaledBox(parent, 0.04, 0.16, 0.05, dx + doorW * 0.34, yBase + 1.02, 0.075, mats.goldLetter, false);
+
+    addScaledBox(parent, doorW + 0.04, 0.07, 0.10, dx, yBase + panelH + 0.035, 0.08, frameMat, false);
+    addScaledQuad(parent, doorW, transH, dx, yBase + panelH + 0.07 + transH * 0.5, 0.045, mats.windowGlassWarm);
+    addSlimBar(parent, 0.045, transH, 0.045, dx, yBase + panelH + 0.07 + transH * 0.5, 0.07, frameMat);
+
+    addScaledBox(parent, doorW + 0.44, 0.22, 0.50, dx, yBase - 0.06, 0.25, mats.graniteStep, false);
+    addScaledBox(parent, doorW + 0.62, 0.16, 0.30, dx, yBase - 0.16, 0.44, mats.graniteStep, false);
+
+    if (opts.canopy !== false) {
+      const canY = Math.max(yBase + 2.72, yBase + doorH + 0.20);
+      const canW = doorW + 0.96;
+      const canD = 0.96;
+      const can = new THREE.Mesh(unitBoxGeo, canopyMat);
+      can.scale.set(canW, 0.11, canD);
+      can.position.set(dx, canY, canD * 0.5);
+      can.rotation.x = 0.22;
+      can.castShadow = true;
+      can.receiveShadow = true;
+      parent.add(can);
+      for (const sd of [-1, 1]) {
+        const brk = new THREE.Mesh(unitBoxGeo, mats.darkIron);
+        brk.scale.set(0.055, 0.06, 0.78);
+        brk.position.set(dx + sd * (canW * 0.42), canY - 0.34, 0.34);
+        brk.rotation.x = -0.68;
+        parent.add(brk);
+      }
+    }
+  }
+
+  /**
+   * Real 3D ground-floor commercial storefront bay with bulkhead stall-riser, recessed multi-pane
+   * display glass, dark iron mullions, recessed shop door, fascia trim & sloped shop awning.
+   */
+  function addCommercialStorefrontBay(parent, wx, yBase, bayW, floorH, opts = {}) {
+    const shopW = Math.max(1.6, bayW - 0.46);
+    const topY = Math.min(yBase + floorH - 0.28, yBase + 2.95);
+    const bulkH = 0.48;
+    const glassH = Math.max(1.35, topY - yBase - bulkH - 0.36);
+    const glassY = yBase + bulkH + glassH * 0.5;
+    const frameMat = opts.frameMat || mats.darkIron;
+    const awningMat = opts.awningMat || mats.burgundyAwning;
+    const isEntry = Boolean(opts.isEntry);
+
+    addScaledBox(parent, 0.11, topY - yBase, 0.20, wx - shopW * 0.5 - 0.055, (yBase + topY) * 0.5, 0.08, frameMat, false);
+    addScaledBox(parent, 0.11, topY - yBase, 0.20, wx + shopW * 0.5 + 0.055, (yBase + topY) * 0.5, 0.08, frameMat, false);
+    addScaledBox(parent, shopW + 0.24, 0.26, 0.22, wx, topY - 0.10, 0.09, opts.fasciaMat || mats.crispWhite, true);
+
+    if (isEntry) {
+      addScaledQuad(parent, shopW, topY - yBase - 0.24, wx, yBase + (topY - yBase - 0.24) * 0.5, 0.045, mats.windowGlassWarm);
+      addSlimBar(parent, 0.065, topY - yBase - 0.24, 0.06, wx - shopW * 0.18, yBase + (topY - yBase - 0.24) * 0.5, 0.075, frameMat);
+      addSlimBar(parent, 0.065, topY - yBase - 0.24, 0.06, wx + shopW * 0.18, yBase + (topY - yBase - 0.24) * 0.5, 0.075, frameMat);
+      addScaledBox(parent, shopW, 0.06, 0.06, wx, yBase + 2.12, 0.075, frameMat, false);
+      addScaledBox(parent, shopW * 0.30, 0.05, 0.07, wx, yBase + 1.05, 0.095, mats.galvanizedSteel, false);
+      addScaledBox(parent, shopW + 0.20, 0.14, 0.36, wx, yBase - 0.04, 0.18, mats.graniteStep, false);
+    } else {
+      addScaledBox(parent, shopW + 0.04, bulkH, 0.16, wx, yBase + bulkH * 0.5, 0.06, mats.stonePlinth, false);
+      addScaledBox(parent, shopW + 0.14, 0.08, 0.24, wx, yBase + bulkH + 0.04, 0.10, mats.concreteGrey, false);
+      addScaledQuad(parent, shopW, glassH, wx, glassY, 0.045, opts.glassMat || mats.darkGlass);
+      const panes = shopW >= 2.6 ? 3 : 2;
+      for (let p = 1; p < panes; p++) {
+        const mx = wx - shopW * 0.5 + (p / panes) * shopW;
+        addSlimBar(parent, 0.055, glassH, 0.05, mx, glassY, 0.072, frameMat);
+      }
+      addScaledBox(parent, shopW, 0.055, 0.05, wx, glassY + glassH * 0.28, 0.072, frameMat, false);
+    }
+
+    if (opts.awning !== false) {
+      const awnW = shopW + 0.16;
+      const awnD = 0.86;
+      const awn = new THREE.Mesh(unitBoxGeo, awningMat);
+      awn.scale.set(awnW, 0.08, awnD);
+      awn.position.set(wx, topY - 0.22, awnD * 0.5);
+      awn.rotation.x = 0.36;
+      awn.castShadow = true;
+      parent.add(awn);
+      addScaledBox(parent, awnW, 0.18, 0.04, wx, topY - 0.44, awnD * 0.94, awningMat, false);
+    }
+  }
+
+  /**
+   * Real 3D pitched-roof gable dormer window seated safely on a hipped roof's street-facing slope.
+   */
+  function addRoofDormer(parent, b, heights, roofMat, wallMat, trimMat) {
+    const fe = b.frontEdge;
+    const lb = computeLocalBox(b);
+    if (!fe || !lb) return;
+    if (lb.spanU < 7.0 || lb.spanV < 6.5) return;
+    const rise = heights.topY - heights.wallTopY;
+    if (rise < 1.15) return;
+    const dg = makeLocalRoot(b, heights.wallTopY);
+    const dv = lb.maxV - Math.min(2.4, lb.spanV * 0.26);
+    const dw = 1.65;
+    const dh = Math.min(1.42, rise * 0.78);
+    const dd = 1.85;
+    const dCount = lb.spanU >= 14.5 ? 2 : 1;
+    const offsets = dCount === 2 ? [lb.midU - lb.spanU * 0.22, lb.midU + lb.spanU * 0.22] : [lb.midU];
+    const tx = fe.nz;
+    const tz = -fe.nx;
+    for (const du of offsets) {
+      const wx = fe.x + tx * du + fe.nx * dv;
+      const wz = fe.z + tz * du + fe.nz * dv;
+      if (!isBoxSafeOnRoof(wx, wz, 1.1, 1.1, b)) continue;
+      const dy = rise * 0.24;
+      addScaledBox(dg, dw, dh, dd, du, dy + dh * 0.5, dv - dd * 0.5, wallMat, true, false);
+      addRealisticWindow(dg, du, dy + dh * 0.52, dw * 0.60, dh * 0.68, {
+        frameMat: trimMat,
+        sillMat: trimMat,
+        glassMat: mats.windowGlassWarm,
+        depth: 0.14,
+        jambW: 0.08,
+        detailed: false,
+      });
+      const rH = 0.52;
+      const sLen = Math.hypot(dw * 0.5 + 0.24, rH);
+      const sAng = Math.atan2(rH, dw * 0.5 + 0.24);
+      for (const sd of [-1, 1]) {
+        const slope = new THREE.Mesh(unitBoxGeo, roofMat);
+        slope.scale.set(sLen, 0.10, dd + 0.42);
+        slope.position.set(du + sd * (dw * 0.28 + 0.05), dy + dh + rH * 0.48, dv - dd * 0.44);
+        slope.rotation.z = -sd * sAng;
+        slope.castShadow = true;
+        dg.add(slope);
+      }
+    }
+    parent.add(dg);
+  }
+
+  // Helper: adds deeply recessed framed/arched windows, shutters, balconies, doorways, storefronts,
+  // pilasters, cornices, belt courses & rain gutters along any selected exposed OSM wall edges!
   function addEdgeArchitecturalDetail(parent, b, heights, filterFn, opts = {}) {
     const pts = b.pts;
     const n = pts.length / 2;
     const h = Math.max(2.6, heights.wallTopY - heights.plinthTopY);
     const floors = opts.floors ?? Math.max(1, Math.min(4, Math.round(h / 3.35)));
-    const bayStep = opts.bayStep ?? 3.4;
+    const bayStep = opts.bayStep ?? 3.5;
     const winW = opts.winW ?? 1.38;
     const winH = opts.winH ?? Math.min(1.85, (h / floors) * 0.56);
     const frameMat = opts.frameMat || mats.crispWhite;
+    const sashMat = opts.sashMat || frameMat;
     const pilasterMat = opts.pilasterMat || frameMat;
     const glassMat = opts.glassMat || mats.darkGlass;
     const sillMat = opts.sillMat || mats.concreteGrey;
     const arched = Boolean(opts.arched);
+    const modernist = Boolean(opts.modernist);
     const addCornice = opts.cornice !== false;
     const addBelt = opts.belt !== false && floors >= 2;
     const addPilasters = opts.pilasters !== false;
-    const minLen = opts.minLen ?? 4.5;
+    const minLen = opts.minLen ?? 4.0;
     const startFloor = opts.startFloor ?? 0;
+    const bSeed = hashBuildingId(b.id || 17);
+    const fe = b.frontEdge;
+    let placedEntryDoor = false;
 
     for (let i = 0; i < n; i++) {
       const x0 = pts[i * 2], z0 = pts[i * 2 + 1];
@@ -3065,60 +3583,157 @@ export function buildBuildingsAndLandmarks(worldData, terrain, textures) {
       const nx = dz / segLen, nz = -dx / segLen;
       const mx = 0.5 * (x0 + x1), mz = 0.5 * (z0 + z1);
       if (filterFn && !filterFn(nx, nz, segLen, mx, mz, x0, z0, x1, z1)) continue;
+      if (!opts.skipExposeCheck && !isEdgeExposed(b, x0, z0, x1, z1, nx, nz)) continue;
+
+      const dotFront = fe ? (nx * fe.nx + nz * fe.nz) : (i === 0 ? 1 : 0);
+      const isFrontSide = dotFront > 0.72;
+      const isProminent = isFrontSide || (segLen >= 8.5 && dotFront > -0.35);
+      const canProject = isEdgeClearForProjection(b, mx, mz, nx, nz, 2.0);
 
       const eg = new THREE.Group();
       eg.position.set(mx, heights.plinthTopY, mz);
       eg.rotation.y = Math.atan2(nx, nz);
 
       if (addCornice) {
-        const corn = new THREE.Mesh(new THREE.BoxGeometry(segLen + 0.2, 0.34, 0.38), frameMat);
-        corn.position.set(0, h - 0.14, 0.16);
-        eg.add(corn);
+        addScaledBox(eg, segLen + 0.26, 0.30, 0.42, 0, h - 0.14, 0.18, frameMat, true);
       }
       if (addBelt) {
-        const beltY = h * (1 / floors);
-        const belt = new THREE.Mesh(new THREE.BoxGeometry(segLen + 0.12, 0.22, 0.24), frameMat);
-        belt.position.set(0, beltY, 0.10);
-        eg.add(belt);
-      }
-
-      const bayCount = Math.max(1, Math.floor((segLen - 1.4) / bayStep));
-      const actualStep = (segLen - 1.2) / bayCount;
-      if (addPilasters) {
-        for (let p = 0; p <= bayCount; p++) {
-          const px = -(segLen - 1.2) * 0.5 + p * actualStep;
-          const pil = new THREE.Mesh(new THREE.BoxGeometry(0.32, h - 0.18, 0.20), pilasterMat);
-          pil.position.set(px, h * 0.5, 0.08);
-          eg.add(pil);
+        const floorH0 = h / floors;
+        for (let bf = 1; bf < floors; bf++) {
+          const beltY = bf * floorH0;
+          addScaledBox(eg, segLen + 0.14, 0.19, 0.24, 0, beltY, 0.10, frameMat, false);
         }
       }
 
+      const bayCount = Math.max(1, Math.floor((segLen - 1.2) / bayStep));
+      const actualStep = (segLen - 1.1) / bayCount;
+      if (addPilasters) {
+        const endOnly = Boolean(opts.cornerPilastersOnly);
+        for (let p = 0; p <= bayCount; p++) {
+          if (endOnly && p > 0 && p < bayCount) continue;
+          const px = -(segLen - 1.1) * 0.5 + p * actualStep;
+          const pW = (p === 0 || p === bayCount) ? 0.36 : 0.28;
+          addScaledBox(eg, pW, h - 0.18, 0.20, px, h * 0.5, 0.08, pilasterMat, isFrontSide);
+          if (isFrontSide) {
+            addScaledBox(eg, pW + 0.12, 0.20, 0.27, px, h - 0.24, 0.11, pilasterMat, false);
+          }
+        }
+      }
+
+      // Eave rain gutter + corner downspout along prominent front walls
+      if (opts.gutters && isFrontSide && segLen >= 6.0) {
+        addGutterRun(eg, segLen + 0.2, 0, h - 0.14, 0.42, false);
+        addDownspout(eg, -segLen * 0.5 + 0.22, 0.08, h - 0.14, 0.16, 0);
+      }
+
       const floorH = h / floors;
+      const centerBay = Math.floor(bayCount / 2);
+      const useShopGround = Boolean(opts.commercialGround) && (isFrontSide || opts.commercialAllSides) && floorH >= 2.75;
+      const useEntryDoor =
+        Boolean(opts.entryDoor) &&
+        !placedEntryDoor &&
+        isFrontSide &&
+        !useShopGround &&
+        floorH >= 2.65 &&
+        segLen >= 4.2 &&
+        canProject;
+
       for (let f = startFloor; f < floors; f++) {
         const wy = f * floorH + floorH * 0.52;
-        if (wy + winH * 0.5 > h - 0.35) continue;
+        if (wy + winH * 0.5 > h - 0.30) continue;
+
         for (let k = 0; k < bayCount; k++) {
-          const wx = -(segLen - 1.2) * 0.5 + (k + 0.5) * actualStep;
+          const wx = -(segLen - 1.1) * 0.5 + (k + 0.5) * actualStep;
           const wActual = Math.min(winW, actualStep * 0.58);
-          const surr = new THREE.Mesh(new THREE.BoxGeometry(wActual + 0.24, winH + 0.24, 0.10), frameMat);
-          surr.position.set(wx, wy, 0.05);
-          const pane = new THREE.Mesh(new THREE.BoxGeometry(wActual, winH, 0.13), glassMat);
-          pane.position.set(wx, wy, 0.065);
-          const sill = new THREE.Mesh(new THREE.BoxGeometry(wActual + 0.34, 0.10, 0.22), sillMat);
-          sill.position.set(wx, wy - winH * 0.5 - 0.08, 0.11);
-          const mullV = new THREE.Mesh(new THREE.BoxGeometry(0.055, winH, 0.15), frameMat);
-          mullV.position.set(wx, wy, 0.075);
-          eg.add(surr, pane, sill, mullV);
-          if (arched) {
-            const arch = new THREE.Mesh(new THREE.TorusGeometry(wActual * 0.5, 0.09, 6, 12, Math.PI), frameMat);
-            arch.position.set(wx, wy + winH * 0.44, 0.10);
-            eg.add(arch);
+
+          // Sample local terrain grade outside ground-floor bays so sloped hills never clip into glass/doors
+          let bayGroundOffset = 0;
+          if (f === 0) {
+            const bwx = mx + nz * wx + nx * 0.45;
+            const bwz = mz - nx * wx + nz * 0.45;
+            bayGroundOffset = Math.max(0, terrain.getHeight(bwx, bwz) - heights.plinthTopY);
           }
-          if (opts.balconies && f >= 1 && k % 2 === 0) {
-            const bSlab = new THREE.Mesh(new THREE.BoxGeometry(wActual + 0.6, 0.16, 0.72), sillMat);
-            bSlab.position.set(wx, wy - winH * 0.5 - 0.14, 0.36);
-            eg.add(bSlab);
-            addOpenRailing(eg, wActual + 0.54, 0.88, wx, wy - winH * 0.5 - 0.06, 0.68, mats.darkIron, false);
+
+          if (f === 0 && useShopGround) {
+            const availShopH = floorH - bayGroundOffset;
+            if (availShopH >= 2.15) {
+              addCommercialStorefrontBay(eg, wx, bayGroundOffset, actualStep, availShopH, {
+                frameMat: mats.darkIron,
+                fasciaMat: frameMat,
+                glassMat: (bSeed + k) % 3 === 0 ? mats.windowGlassWarm : glassMat,
+                awningMat: opts.awningMat || AWNING_PALETTE[bSeed % AWNING_PALETTE.length],
+                awning: canProject && opts.awnings !== false,
+                isEntry: k === centerBay && bayGroundOffset <= 0.45,
+              });
+              continue;
+            }
+            if (availShopH < 1.05) continue;
+            // Partially banked hillside shop bay: fall through to an elevated transom window cleanly above grade
+          }
+
+          if (f === 0 && useEntryDoor && k === centerBay && bayGroundOffset <= 0.45) {
+            placedEntryDoor = true;
+            addRealisticDoorway(eg, wx, bayGroundOffset, Math.min(1.22, actualStep * 0.44), Math.min(2.58, floorH - bayGroundOffset - 0.32), {
+              frameMat,
+              doorMat: opts.doorMat || mats.darkTimber,
+              canopyMat: opts.canopyMat || mats.roofCharcoalSeam,
+              canopy: canProject,
+            });
+            continue;
+          }
+
+          const hasBalcony =
+            Boolean(opts.balconies) &&
+            !opts.loggia &&
+            isProminent &&
+            canProject &&
+            f >= 1 &&
+            (opts.balconyAllBays ? true : (bayCount <= 2 ? k === centerBay : k % 3 === 1));
+          const hasLoggia = Boolean(opts.loggia) && isProminent && canProject && f >= 1 && (bayCount <= 2 ? k === centerBay : k % 2 === 0);
+
+          let effWinH = (hasBalcony || hasLoggia)
+            ? Math.min(floorH * 0.74, winH * 1.24)
+            : winH;
+          let effWy = (hasBalcony || hasLoggia)
+            ? f * floorH + effWinH * 0.5 + 0.16
+            : wy;
+          if (effWy + effWinH * 0.5 > h - 0.28) continue;
+
+          if (f === 0 && bayGroundOffset > 0.05) {
+            const winTop = effWy + effWinH * 0.5;
+            const minBot = bayGroundOffset + 0.28;
+            if (effWy - effWinH * 0.5 < minBot) {
+              const clippedH = winTop - minBot;
+              if (clippedH < 0.62) continue;
+              effWinH = clippedH;
+              effWy = minBot + clippedH * 0.5;
+            }
+          }
+
+          const warmPick = ((bSeed + i * 7 + f * 13 + k * 5) % 5) < 2;
+          const useGlass = opts.forceGlassMat ? glassMat : (warmPick ? mats.windowGlassWarm : glassMat);
+          const availShutter = actualStep - wActual - 0.42;
+          const shutterW = (opts.shutterMat && isProminent && availShutter >= 0.56) ? Math.min(wActual * 0.44, availShutter * 0.46) : 0;
+
+          addRealisticWindow(eg, wx, effWy, wActual, effWinH, {
+            frameMat,
+            sashMat,
+            sillMat,
+            glassMat: useGlass,
+            arched: arched && isProminent && !hasLoggia && effWinH >= 0.95,
+            modernist,
+            detailed: isFrontSide,
+            corbels: isFrontSide && f <= 1 && bayGroundOffset <= 0.25,
+            shutterMat: shutterW > 0 ? opts.shutterMat : null,
+            shutterW,
+            balcony: hasBalcony,
+            loggia: hasLoggia,
+            wallMat: opts.wallMat,
+            railMat: opts.railMat || mats.darkIron,
+          });
+
+          if (opts.acUnits && isFrontSide && canProject && f === 1 && k === 0 && (bSeed + i) % 3 === 0 && actualStep >= wActual + 1.2) {
+            addSplitAC(eg, wx + wActual * 0.5 + 0.56, effWy - effWinH * 0.22, 0.18, 0);
           }
         }
       }
@@ -7630,6 +8245,235 @@ export function buildBuildingsAndLandmarks(worldData, terrain, textures) {
   }
 
   // =========================================================================
+  // 3A-2. HERO 3D ARCHITECTURAL RELIEF PASS (Eliminates flat rectangles on ALL
+  //       remaining Avaliani houses, shops, bus station annexes & grand landmarks!)
+  // =========================================================================
+  const FULL_3D_HERO_RESIDENTIAL = new Set([
+    'avaliani_miner_corner_wall',
+    'avaliani_charcoal_gable',
+    'avaliani_rear_outbuilding',
+    'avaliani_courtyard_block',
+    'magniti_rear_wing',
+  ]);
+  const FULL_3D_HERO_MODERNIST = new Set(['avaliani_concrete_block']);
+  const FULL_3D_HERO_COMMERCIAL = new Set(['busstation_annex']);
+  const GRAND_CLASSICAL_HEROES = new Set([
+    'hotel_tbilisi',
+    'community_centre',
+    'tskaltubo_plaza',
+    'sanatorium_geolog',
+    'sanatorium_gelati',
+    'sanatorium_sinatle',
+    'sanatorium_imereti',
+    'sanatorium_metallurg',
+    'sanatorium_iveria',
+    'sanatorium_miner',
+    'hotel_argo',
+    'park_hotel',
+  ]);
+  const SIDE_RELIEF_SINGLE_FRONT_RESIDENTIAL = new Set([
+    'avaliani_house_ochre_stairs',
+    'avaliani_house_cream_jerkinhead',
+    'avaliani_house_terracotta_gable',
+    'avaliani_house_terracotta_hip',
+    'avaliani_house_mint_bay',
+    'avaliani_house_beige_long',
+    'avaliani_south_maroon_fence',
+    'avaliani_south_hedge_house',
+    'avaliani_west_peach_house',
+  ]);
+  const SIDE_RELIEF_SINGLE_FRONT_COMMERCIAL = new Set([
+    'khinkali_house',
+    'central_hotel_migel',
+    'nikora',
+    'silknet_white',
+    'magniti_hotel',
+    'market_sesili',
+    'bazaar_gifts_magenta',
+    'bazaar_merlin_salon',
+    'bazaar_beer_gallery',
+    'bazaar_dental_pepsi_produce',
+    'bazaar_hall_west',
+    'busstation_butano',
+    'avaliani_west_stone_hall',
+  ]);
+
+  const makeNonPhotoEdgeFilter = (b, cfg) => {
+    const fe = b.frontEdge;
+    let snx = 0, snz = 0, sDot = 2.0;
+    if (cfg && cfg.sideFront && cfg.sideFront.mat) {
+      const sRad = (cfg.sideFront.bearingDeg * Math.PI) / 180;
+      snx = Math.sin(sRad);
+      snz = -Math.cos(sRad);
+      sDot = cfg.sideFront.minDot ?? 0.68;
+    }
+    return (nx, nz) => {
+      if (fe && nx * fe.nx + nz * fe.nz > 0.62) return false;
+      if (sDot < 1.5 && nx * snx + nz * snz > sDot - 0.05) return false;
+      return true;
+    };
+  };
+
+  for (const { b, heights, cfg, effFacadeId } of heroBuildings) {
+    const fId = effFacadeId || b.facadeId || '';
+    if (!fId || cfg?.skipDefaultShell) continue;
+    const fe = b.frontEdge;
+    const wallH = Math.max(2.6, heights.wallTopY - heights.plinthTopY);
+    const floors = Math.max(1, Math.min(5, Math.round(wallH / 3.3)));
+    const seed = hashBuildingId(b.id || 29);
+
+    if (FULL_3D_HERO_RESIDENTIAL.has(fId)) {
+      addEdgeArchitecturalDetail(bespokeGroup, b, heights, () => true, {
+        floors,
+        bayStep: 3.3,
+        winW: 1.28,
+        winH: Math.min(1.82, (wallH / floors) * 0.56),
+        frameMat: mats.crispWhite,
+        sashMat: seed % 2 === 0 ? mats.crispWhite : mats.darkTimber,
+        pilasterMat: mats.crispWhite,
+        sillMat: mats.concreteGrey,
+        shutterMat: fId === 'magniti_rear_wing' ? null : SHUTTER_PALETTE[seed % SHUTTER_PALETTE.length],
+        balconies: floors >= 2,
+        railMat: fId === 'magniti_rear_wing' ? mats.crispWhite : mats.darkIron,
+        entryDoor: true,
+        canopyMat: cfg.roofMat || mats.roofTerracotta,
+        cornice: false,
+        belt: floors >= 2,
+        pilasters: true,
+        cornerPilastersOnly: fId !== 'magniti_rear_wing',
+        gutters: true,
+        acUnits: floors >= 2,
+        minLen: 3.5,
+      });
+    } else if (FULL_3D_HERO_MODERNIST.has(fId)) {
+      addEdgeArchitecturalDetail(bespokeGroup, b, heights, () => true, {
+        floors,
+        bayStep: 3.4,
+        winW: 1.58,
+        winH: Math.min(1.75, (wallH / floors) * 0.56),
+        frameMat: mats.concreteGrey,
+        sashMat: mats.crispWhite,
+        pilasterMat: mats.concreteGrey,
+        sillMat: mats.weatheredConcrete,
+        wallMat: mats.weatheredConcrete,
+        modernist: true,
+        loggia: floors >= 2,
+        entryDoor: true,
+        canopyMat: mats.concreteGrey,
+        cornice: true,
+        belt: floors >= 2,
+        pilasters: true,
+        acUnits: true,
+        minLen: 3.6,
+      });
+    } else if (FULL_3D_HERO_COMMERCIAL.has(fId)) {
+      addEdgeArchitecturalDetail(bespokeGroup, b, heights, () => true, {
+        floors: 1,
+        bayStep: 3.4,
+        winW: 1.4,
+        winH: Math.min(1.7, wallH * 0.56),
+        frameMat: mats.concreteGrey,
+        sashMat: mats.darkIron,
+        pilasterMat: mats.concreteGrey,
+        sillMat: mats.weatheredConcrete,
+        modernist: true,
+        commercialGround: true,
+        awnings: true,
+        awningMat: AWNING_PALETTE[seed % AWNING_PALETTE.length],
+        cornice: false,
+        pilasters: true,
+        cornerPilastersOnly: true,
+        minLen: 3.4,
+      });
+    } else if (GRAND_CLASSICAL_HEROES.has(fId)) {
+      const isTbilisi = fId === 'hotel_tbilisi';
+      const isMiner = fId === 'sanatorium_miner';
+      const isIveria = fId === 'sanatorium_iveria';
+      const isArgo = fId === 'hotel_argo';
+      const isPark = fId === 'park_hotel';
+      const filterFn = (nx, nz, segLen, mx, mz) => {
+        if (isTbilisi) return true;
+        if (!fe) return true;
+        const dotF = nx * fe.nx + nz * fe.nz;
+        if (isMiner || isIveria) {
+          // Bespoke curved colonnades/rotunda cover the main south/east front; dress ALL remaining wings & rear!
+          return dotF < 0.70;
+        }
+        if (isArgo) {
+          // Front has curved glass & balconies; dress exposed sides & rear!
+          return dotF < 0.65;
+        }
+        if (isPark) {
+          // Keep central pediment face clear; dress side wings & rear!
+          if (dotF > 0.68 && Math.hypot(mx - fe.x, mz - fe.z) < 9.5) return false;
+          return true;
+        }
+        // Grand porticoed sanatoriums / Community Centre / Tskaltubo Plaza: keep central portico edge clear, dress ALL wings/sides/rear!
+        if (dotF > 0.72 && Math.hypot(mx - fe.x, mz - fe.z) < 11.5) return false;
+        return true;
+      };
+
+      addEdgeArchitecturalDetail(bespokeGroup, b, heights, filterFn, {
+        floors: Math.max(2, Math.min(4, floors)),
+        bayStep: isPark || isArgo ? 3.8 : 4.4,
+        winW: 1.56,
+        winH: Math.min(2.15, (wallH / Math.max(2, floors)) * 0.58),
+        frameMat: mats.crispWhite,
+        sashMat: mats.crispWhite,
+        pilasterMat: mats.crispWhite,
+        sillMat: mats.warmCream,
+        arched: !isArgo && !isPark,
+        balconies: true,
+        railMat: mats.darkIron,
+        cornice: true,
+        belt: true,
+        pilasters: true,
+        minLen: 4.5,
+      });
+    } else if (SIDE_RELIEF_SINGLE_FRONT_RESIDENTIAL.has(fId)) {
+      // Preserve real Street-View front photo; dress blank stucco side & rear walls with deep-reveal 3D windows & shutters!
+      addEdgeArchitecturalDetail(bespokeGroup, b, heights, makeNonPhotoEdgeFilter(b, cfg), {
+        floors,
+        bayStep: 3.3,
+        winW: 1.24,
+        winH: Math.min(1.78, (wallH / floors) * 0.56),
+        frameMat: mats.crispWhite,
+        sashMat: mats.crispWhite,
+        pilasterMat: mats.crispWhite,
+        sillMat: mats.concreteGrey,
+        shutterMat: SHUTTER_PALETTE[seed % SHUTTER_PALETTE.length],
+        balconies: floors >= 2 && seed % 2 === 0,
+        cornice: false,
+        belt: floors >= 2,
+        pilasters: true,
+        cornerPilastersOnly: true,
+        gutters: true,
+        minLen: 3.8,
+      });
+    } else if (SIDE_RELIEF_SINGLE_FRONT_COMMERCIAL.has(fId)) {
+      // Preserve real Street-View front & corner photos; dress blank side & rear walls with recessed 3D windows & pilasters!
+      const isHotel = fId === 'central_hotel_migel' || fId === 'magniti_hotel';
+      addEdgeArchitecturalDetail(bespokeGroup, b, heights, makeNonPhotoEdgeFilter(b, cfg), {
+        floors,
+        bayStep: 3.5,
+        winW: 1.36,
+        winH: Math.min(1.85, (wallH / floors) * 0.56),
+        frameMat: mats.crispWhite,
+        sashMat: isHotel ? mats.crispWhite : mats.darkIron,
+        pilasterMat: mats.crispWhite,
+        sillMat: mats.concreteGrey,
+        balconies: isHotel && floors >= 2,
+        cornice: cfg.roofMode === 'flat',
+        belt: floors >= 2,
+        pilasters: true,
+        cornerPilastersOnly: !isHotel,
+        acUnits: floors >= 2,
+        minLen: 4.0,
+      });
+    }
+  }
+
+  // =========================================================================
   // 3B. ROOFTOP REALISM: GEORGIAN CHIMNEY STACKS & FLAT-ROOF MECHANICAL DETAILS
   // (Lightweight geometry merged into bespokeGroup -> zero extra draw calls!)
   // =========================================================================
@@ -7668,27 +8512,89 @@ export function buildBuildingsAndLandmarks(worldData, terrain, textures) {
     addChimneyStack(bespokeGroup, cx, heights.wallTopY - 0.55, chTopY, cz, stackMat, b.frontEdge?.angle || 0);
   }
 
-  // Context buildings: chimneys on residential hipped roofs + vents/hatches on flat-roofed Soviet blocks
-  for (const { b, heights, isContextHip } of contextRoofSpecs) {
-    const seed = Math.abs(b.id || 31);
-    if (isContextHip) {
-      // ~60% of hipped residential context roofs get a brick/stucco chimney stack with rain cap
-      if (seed % 5 === 0 || seed % 5 === 3) continue;
-      const ang = ((seed * 97) % 360) * (Math.PI / 180);
-      const dist = 0.8 + ((seed * 23) % 12) * 0.14;
-      let cx = b.cx + Math.cos(ang) * dist;
-      let cz = b.cz + Math.sin(ang) * dist;
-      if (!isBoxSafeOnRoof(cx, cz, 0.65, 0.65, b)) {
-        cx = b.cx;
-        cz = b.cz;
-        if (!isBoxSafeOnRoof(cx, cz, 0.45, 0.45, b)) continue;
+  // Context buildings: full 3D architectural facades (deep-reveal windows, shutters, balconies, loggias,
+  // doorways, commercial storefronts, gutters, dormers) + chimneys & flat-roof mechanical details!
+  for (const { b, heights, isContextHip, styleKey, roofKey, ctxRoofMode } of contextRoofSpecs) {
+    const seed = hashBuildingId(b.id || 31);
+    const wallH = Math.max(2.6, heights.wallTopY - heights.plinthTopY);
+    const floors = Math.max(1, Math.min(5, Math.round(wallH / 3.25)));
+    const area = b.areaM2 ?? 80;
+    const isCommercial = b.kind === 'commercial';
+    const isModernist = b.kind === 'apartment' || b.style === 'modernist' || styleKey === 'weatheredConcrete' || styleKey === 'concreteGrey';
+    const isHotelOrCivic = b.kind === 'hotel' || b.kind === 'civic' || b.style === 'stalinist';
+    const wallMat = mats[styleKey] || mats.warmCream;
+    const roofMat = CONTEXT_ROOF_MATS[roofKey] || mats.roofTerracotta;
+
+    if (area >= 22 && wallH >= 2.5) {
+      const frameMat = isModernist
+        ? mats.concreteGrey
+        : (seed % 3 === 0 ? mats.warmCream : mats.crispWhite);
+      const sashMat = (!isModernist && seed % 4 === 1) ? mats.darkTimber : mats.crispWhite;
+      const pilasterMat = isModernist ? mats.concreteGrey : frameMat;
+      const sillMat = isModernist ? mats.weatheredConcrete : mats.concreteGrey;
+      const useShutters = !isCommercial && !isModernist && !isHotelOrCivic && (seed % 5) < 3;
+      const shutterMat = useShutters ? SHUTTER_PALETTE[seed % SHUTTER_PALETTE.length] : null;
+      const useArched = isHotelOrCivic || (!isModernist && !isCommercial && seed % 7 === 0);
+      const useBalconies = !isModernist && floors >= 2 && (isHotelOrCivic || (seed % 5) < 3);
+      const useLoggia = isModernist && floors >= 2;
+
+      addEdgeArchitecturalDetail(bespokeGroup, b, heights, () => true, {
+        floors,
+        bayStep: isCommercial ? 3.5 : (isModernist ? 3.3 : 3.25),
+        winW: isModernist ? 1.56 : (isHotelOrCivic ? 1.44 : 1.24),
+        winH: Math.min(isModernist ? 1.72 : 1.78, (wallH / floors) * 0.56),
+        frameMat,
+        sashMat,
+        pilasterMat,
+        sillMat,
+        wallMat,
+        arched: useArched,
+        modernist: isModernist,
+        shutterMat,
+        balconies: useBalconies,
+        loggia: useLoggia,
+        railMat: (seed % 3 === 0) ? mats.crispWhite : mats.darkIron,
+        entryDoor: !isCommercial,
+        commercialGround: isCommercial,
+        awnings: isCommercial && (seed % 4 !== 3),
+        awningMat: AWNING_PALETTE[seed % AWNING_PALETTE.length],
+        canopyMat: roofMat,
+        doorMat: (seed % 2 === 0) ? mats.darkTimber : mats.darkIron,
+        cornice: !isContextHip,
+        belt: floors >= 2,
+        pilasters: area >= 45,
+        cornerPilastersOnly: !isHotelOrCivic && !isModernist,
+        gutters: isContextHip && area >= 55 && (seed % 2 === 0),
+        acUnits: floors >= 2 || isCommercial,
+        minLen: 3.4,
+      });
+
+      // Add real 3D pitched-roof gable dormers on larger hipped Georgian houses
+      if (ctxRoofMode === 'hipped' && area >= 95 && (seed % 5 === 0 || seed % 5 === 2)) {
+        addRoofDormer(bespokeGroup, b, heights, roofMat, wallMat, frameMat);
       }
-      const chTopY = heights.topY + 0.85 + ((seed * 7) % 5) * 0.12;
-      addChimneyStack(bespokeGroup, cx, heights.wallTopY - 0.55, chTopY, cz, chimneyMats[seed % chimneyMats.length], (seed % 4) * 0.4);
-    } else if ((b.areaM2 ?? 0) >= 150) {
+    }
+
+    if (isContextHip) {
+      // ~60% of hipped/gabled residential context roofs get a brick/stucco chimney stack with rain cap
+      if (seed % 5 !== 0 && seed % 5 !== 3) {
+        const ang = ((seed * 97) % 360) * (Math.PI / 180);
+        const dist = 0.8 + ((seed * 23) % 12) * 0.14;
+        let cx = b.cx + Math.cos(ang) * dist;
+        let cz = b.cz + Math.sin(ang) * dist;
+        if (!isBoxSafeOnRoof(cx, cz, 0.65, 0.65, b)) {
+          cx = b.cx;
+          cz = b.cz;
+        }
+        if (isBoxSafeOnRoof(cx, cz, 0.45, 0.45, b)) {
+          const chTopY = heights.topY + 0.85 + ((seed * 7) % 5) * 0.12;
+          addChimneyStack(bespokeGroup, cx, heights.wallTopY - 0.55, chTopY, cz, chimneyMats[seed % chimneyMats.length], (seed % 4) * 0.4);
+        }
+      }
+    } else if (area >= 150) {
       // Flat-roofed context apartments / Soviet blocks: elevator hatch or HVAC skid + exhaust vents
       const yaw = b.frontEdge?.angle || ((seed % 8) * 0.39);
-      if ((b.areaM2 ?? 0) >= 340 && isBoxSafeOnRoof(b.cx, b.cz, 2.2, 2.0, b)) {
+      if (area >= 340 && isBoxSafeOnRoof(b.cx, b.cz, 2.2, 2.0, b)) {
         addRooftopPenthouse(bespokeGroup, b.cx, heights.wallTopY, b.cz, 3.4, 2.05, 2.8, yaw);
       } else if (isBoxSafeOnRoof(b.cx, b.cz, 1.1, 1.0, b)) {
         addRooftopHVAC(bespokeGroup, b.cx, heights.wallTopY, b.cz, yaw, 0.92);
