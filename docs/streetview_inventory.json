@@ -1,0 +1,1416 @@
+[
+  {
+    "id": "SV-01",
+    "zone": "zone1_magnolia_rustaveli",
+    "label": "Restaurant Magnolia — Unobstructed Straight-On South Frontal",
+    "lat": 42.3261749,
+    "lon": 42.6015077,
+    "heading": 355.0,
+    "pitch": 6.0,
+    "fov": 85.0,
+    "panoid": "HOSfiK86dOmGVaoStWWHaw",
+    "captureDate": "Jun 2026",
+    "refImage": "/home/antigravity/.gemini/jetski/brain/v1/default/jetski_remote_agents_3p_devbox/e046cd75-ed9c-4d8b-900f-9e76efc05a1e/scratch/sv_catalog/sv_01_magnolia_frontal.png",
+    "osmIds": [
+      "way/1446739343",
+      "way/501233632"
+    ],
+    "description": "Straight-on June 2026 view of Restaurant Magnolia from Shota Rustaveli St parking apron looking N (355°). Shows crisp white classical portico with 6 Doric columns, arched upper windows, curved white balustrade staircases climbing left & right to the corner bronze-filigree turret domes topped with scalloped teal copper domes and needle spires, white globe balustrade lamps, cream domed patio canopy on left, parked sedans in front, and Park Hotel wing peeking right.",
+    "keyCheckItems": [
+      "2-story classical stucco facade with arched 2F windows and crisp white stepped cornice",
+      "Center white Doric portico terrace + turned white balustrade + globe lampposts",
+      "Corner octagonal bronze-ribbed turret drums with scalloped teal copper domes & white needle spires",
+      "Exterior sweeping white-baluster staircases flanking portico",
+      "Low stone balustrade/hedge along paved Rustaveli St parking forecourt (no grass touching street)"
+    ]
+  },
+  {
+    "id": "SV-02",
+    "zone": "zone1_magnolia_rustaveli",
+    "label": "Park Hotel Tskaltubo — Straight-On South Frontal",
+    "lat": 42.3262039,
+    "lon": 42.6019888,
+    "heading": 5.0,
+    "pitch": 5.0,
+    "fov": 85.0,
+    "panoid": "Tb4zQrjDR8KbUqTUQD1GxQ",
+    "captureDate": "Jun 2026",
+    "refImage": "/home/antigravity/.gemini/jetski/brain/v1/default/jetski_remote_agents_3p_devbox/e046cd75-ed9c-4d8b-900f-9e76efc05a1e/scratch/sv_catalog/sv_02_park_hotel_frontal.png",
+    "osmIds": [
+      "way/501233632",
+      "way/1446739343"
+    ],
+    "description": "Straight-on June 2026 frontal of Park Hotel Tskaltubo looking N (5°) from Rustaveli St. Shows 2-story warm stone-grey symmetrical facade with central arched glass entrance bay, white turned classical balustrade fence alternating with ornate black wrought-iron grille sections & stone piers along the sidewalk, large deciduous courtyard tree, conical dark-green patio canopy on left, and Magnolia rear edge left.",
+    "keyCheckItems": [
+      "2-story warm grey/stone stucco facade with central double-height arched glass bay & white pilasters",
+      "Continuous street-edge classical white balustrade + black wrought-iron fence with capped stone piers",
+      "Dark-green conical patio tent canopy in left garden & lush manicured shrubs/trees",
+      "Paved concrete sidewalk and wide asphalt street in foreground"
+    ]
+  },
+  {
+    "id": "SV-03",
+    "zone": "zone1_magnolia_rustaveli",
+    "label": "Shota Rustaveli St Looking East Past Park Hotel",
+    "lat": 42.3261749,
+    "lon": 42.6015077,
+    "heading": 90.0,
+    "pitch": 0.0,
+    "fov": 75.0,
+    "panoid": "HOSfiK86dOmGVaoStWWHaw",
+    "captureDate": "Jun 2026",
+    "refImage": "/home/antigravity/.gemini/jetski/brain/v1/default/jetski_remote_agents_3p_devbox/e046cd75-ed9c-4d8b-900f-9e76efc05a1e/scratch/sv_catalog/sv_03_rustaveli_east_park_hotel.png",
+    "osmIds": [
+      "way/501233632",
+      "way/501233631"
+    ],
+    "description": "June 2026 street-corridor view looking East (90°) down Shota Rustaveli St from outside Magnolia. Shows Park Hotel front facade on left with parked sedans along the curb, lush Central Park conifers/deciduous trees lining the right edge, wide asphalt roadway, and continuous concrete sidewalks.",
+    "keyCheckItems": [
+      "Park Hotel Tskaltubo length & scale along north side of Rustaveli St",
+      "Continuous wide asphalt road with parked cars on north curb",
+      "Dense subtropical Central Park trees (cedars, broadleafs) along south side"
+    ]
+  },
+  {
+    "id": "SV-04",
+    "zone": "zone1_magnolia_rustaveli",
+    "label": "Shota Rustaveli Roundabout Looking ENE Toward Magnolia & Post Office",
+    "lat": 42.3261406,
+    "lon": 42.6004199,
+    "heading": 68.0,
+    "pitch": 5.0,
+    "fov": 85.0,
+    "panoid": "yx5AyFzGoRwuiSiocHFD1g",
+    "captureDate": "Jun 2026",
+    "refImage": "/home/antigravity/.gemini/jetski/brain/v1/default/jetski_remote_agents_3p_devbox/e046cd75-ed9c-4d8b-900f-9e76efc05a1e/scratch/sv_catalog/sv_04_rustaveli_roundabout_magnolia.png",
+    "osmIds": [
+      "way/240137994",
+      "way/1446739343",
+      "way/652976815"
+    ],
+    "description": "Iconic June 2026 view across Shota Rustaveli Square Roundabout looking ENE (68°). Shows alternating black-and-white curb blocks, manicured ring boxwood hedge, lawn island with SINGLE Canary Island date palm (ZERO fountain!), Restaurant Magnolia dead ahead, Post Office breeze-block cantilever rising on far left, and Central Park Gates concrete pylon + tall Himalayan Deodar cedars on right.",
+    "keyCheckItems": [
+      "Alternating black-and-white painted roundabout curb + clipped boxwood ring hedge",
+      "SINGLE Canary Island date palm in center of roundabout (ZERO invented fountain!)",
+      "Restaurant Magnolia centered in background distance; Post Office breeze-block box on left",
+      "Tall Himalayan Deodar cedars & white-trunk pines lining Central Park edge on right"
+    ]
+  },
+  {
+    "id": "SV-05",
+    "zone": "zone1_magnolia_rustaveli",
+    "label": "Central Park Monumental Gates — Straight-On South View",
+    "lat": 42.3261406,
+    "lon": 42.6004199,
+    "heading": 172.0,
+    "pitch": 7.0,
+    "fov": 85.0,
+    "panoid": "yx5AyFzGoRwuiSiocHFD1g",
+    "captureDate": "Jun 2026",
+    "refImage": "/home/antigravity/.gemini/jetski/brain/v1/default/jetski_remote_agents_3p_devbox/e046cd75-ed9c-4d8b-900f-9e76efc05a1e/scratch/sv_catalog/sv_05_park_gates_frontal.png",
+    "osmIds": [
+      "way/240137994"
+    ],
+    "description": "Straight-on June 2026 view looking South (172°) from Shota Rustaveli Roundabout directly at Central Park Monumental Gates. Clearly shows the 6 sculptural Soviet modernist stepped stone-clad pylons (3 left, 3 right, stepping tallest inside to shorter outside) with angular diamond-faceted heads, carved stone relief medallions, stepped concrete entry platform, and towering Deodar cedars framing the park promenade.",
+    "keyCheckItems": [
+      "6 symmetrical faceted concrete/limestone monument pylons (3 left, 3 right, stepped heights)",
+      "Distinctive angular diamond-shaped pylon tops with carved relief medallions",
+      "Wide paved park entrance promenade behind gates flanked by tall Deodar cedars",
+      "Roundabout asphalt sweep cleanly meeting pedestrian steps"
+    ]
+  },
+  {
+    "id": "SV-06",
+    "zone": "zone2_post_prometheus_terracotta",
+    "label": "Abandoned Soviet Post Office — Straight-On South Frontal",
+    "lat": 42.3263638,
+    "lon": 42.6005179,
+    "heading": 5.0,
+    "pitch": 8.0,
+    "fov": 85.0,
+    "panoid": "Vv5UVPmH2wtP3oNHfF_sGQ",
+    "captureDate": "Jun 2026",
+    "refImage": "/home/antigravity/.gemini/jetski/brain/v1/default/jetski_remote_agents_3p_devbox/e046cd75-ed9c-4d8b-900f-9e76efc05a1e/scratch/sv_catalog/sv_06_post_office_south_frontal.png",
+    "osmIds": [
+      "way/652976815"
+    ],
+    "description": "Straight-on June 2026 view looking North (5°) from north rim of Rustaveli Roundabout directly at the Abandoned Soviet Post Office (Breeze-Block Hall). Shows the sweeping concrete pedestrian/vehicular ramp curving up to the mezzanine, prominent 3-story steel-and-glass projecting stairwell tower on left-center, bold cantilevered upper horizontal volume clad in perforated dark-grey concrete breeze-blocks framed in white concrete, white V-struts below, and tall steel lattice cellular mast on the roof.",
+    "keyCheckItems": [
+      "3-tier Brutalist massing: stone/concrete base plinth -> recessed glazed mezzanine with white V-struts -> cantilevered upper breeze-block box",
+      "Perforated concrete breeze-block grid texture wrapping upper cantilevered floor",
+      "Projecting steel-and-glass stairwell tower with visible interior zigzag stairs",
+      "Sweeping curved concrete ramp ascending along south face + tall rooftop steel lattice telecom tower"
+    ]
+  },
+  {
+    "id": "SV-07",
+    "zone": "zone2_post_prometheus_terracotta",
+    "label": "Abandoned Soviet Post Office — SE Corner & Rustaveli Junction",
+    "lat": 42.3264506,
+    "lon": 42.6009629,
+    "heading": 300.0,
+    "pitch": 6.0,
+    "fov": 85.0,
+    "panoid": "pS_2mZgRumvK8QVdblqUFQ",
+    "captureDate": "Jun 2026",
+    "refImage": "/home/antigravity/.gemini/jetski/brain/v1/default/jetski_remote_agents_3p_devbox/e046cd75-ed9c-4d8b-900f-9e76efc05a1e/scratch/sv_catalog/sv_07_post_office_se_corner.png",
+    "osmIds": [
+      "way/652976815",
+      "way/652976819"
+    ],
+    "description": "June 2026 3/4 view looking WNW (300°) from Shota Rustaveli St junction toward Post Office SE corner. Clearly shows BOTH the curved south ramp + glass stairwell AND the long east breeze-block cantilever returning north toward the Red-Brick Neoclassical Row (right edge), plus wide open asphalt plaza.",
+    "keyCheckItems": [
+      "Both South and East faces of Post Office carry authentic breeze-block + V-strut overhang",
+      "Smooth transition northward into Red-Brick & Limestone Neoclassical Row (right edge)",
+      "Wide clean asphalt intersection with crisp concrete curbs"
+    ]
+  },
+  {
+    "id": "SV-08",
+    "zone": "zone2_post_prometheus_terracotta",
+    "label": "Red-Brick & Limestone Neoclassical Row — South Brick Wing Frontal",
+    "lat": 42.3268658,
+    "lon": 42.6010687,
+    "heading": 265.0,
+    "pitch": 5.0,
+    "fov": 85.0,
+    "panoid": "nkFKP_Wvp5nMcLssPUzzug",
+    "captureDate": "Jun 2026",
+    "refImage": "/home/antigravity/.gemini/jetski/brain/v1/default/jetski_remote_agents_3p_devbox/e046cd75-ed9c-4d8b-900f-9e76efc05a1e/scratch/sv_catalog/sv_08_brick_row_south_wing.png",
+    "osmIds": [
+      "way/652976819"
+    ],
+    "description": "Straight-on June 2026 elevation looking West (265°) at the South red-brick pedimented wing and central cut-limestone section of way/652976819. Shows exposed terracotta-red brick with crisp white fluted pilasters, triangular red-brick pediment, white balustrades in lower openings, transitioning seamlessly into warm buff cut-limestone ashlar middle section with stepped entry stairs.",
+    "keyCheckItems": [
+      "2-story symmetrical Stalinist neoclassical block: South projecting red-brick pavilion with white pilasters & pediment",
+      "Central recessed buff-limestone ashlar facade with wide concrete entry steps",
+      "Wide concrete sidewalk + dark stone plinth along Rustaveli St"
+    ]
+  },
+  {
+    "id": "SV-09",
+    "zone": "zone2_post_prometheus_terracotta",
+    "label": "Red-Brick & Limestone Neoclassical Row — Center Limestone & North Wing",
+    "lat": 42.3270475,
+    "lon": 42.6010929,
+    "heading": 270.0,
+    "pitch": 0.0,
+    "fov": 75.0,
+    "panoid": "0DMlnHRZF8Jn798KCEe6pw",
+    "captureDate": "Jun 2026",
+    "refImage": "/home/antigravity/.gemini/jetski/brain/v1/default/jetski_remote_agents_3p_devbox/e046cd75-ed9c-4d8b-900f-9e76efc05a1e/scratch/sv_catalog/sv_09_brick_row_limestone_center.png",
+    "osmIds": [
+      "way/652976819"
+    ],
+    "description": "June 2026 straight-on elevation looking West (270°) showing the limestone center facade, stepped entrance with wrought-iron side rail, rectangular sash windows with stone lintels, and the symmetrical NORTH red-brick pedimented pavilion wing on the right.",
+    "keyCheckItems": [
+      "BOTH South AND North ends of 652976819 have matching red-brick pedimented wings with white pilasters (symmetrical H/E composition!)",
+      "Buff cut-limestone central section with stone foundation plinth & 6-step stone entry",
+      "Red/terracotta hipped roof behind pedimented cornice"
+    ]
+  },
+  {
+    "id": "SV-10",
+    "zone": "zone2_post_prometheus_terracotta",
+    "label": "Neoclassical Row North Wing & Cafe Nektari / Magti Corner",
+    "lat": 42.3272187,
+    "lon": 42.6011161,
+    "heading": 260.0,
+    "pitch": 5.0,
+    "fov": 85.0,
+    "panoid": "OH7KbH5Bcvm4G2ELW01ldQ",
+    "captureDate": "Jun 2026",
+    "refImage": "/home/antigravity/.gemini/jetski/brain/v1/default/jetski_remote_agents_3p_devbox/e046cd75-ed9c-4d8b-900f-9e76efc05a1e/scratch/sv_catalog/sv_10_brick_row_north_nektari.png",
+    "osmIds": [
+      "way/652976819",
+      "way/1474267983",
+      "way/798872242"
+    ],
+    "description": "June 2026 view looking W (260°) at the North red-brick wing of 652976819 and adjacent Cafe Nektari (`1474267983`) & Magti corner (`798872242`) behind lush garden trees, manicured boxwood hedges, and paved parking pull-off.",
+    "keyCheckItems": [
+      "North red-brick pedimented pavilion of 652976819 matching South wing",
+      "Low stone garden curb, green boxwood hedge & paved parking pull-off",
+      "Transition northward into Shota Rustaveli Square & Orion/Prometheus"
+    ]
+  },
+  {
+    "id": "SV-11",
+    "zone": "zone2_post_prometheus_terracotta",
+    "label": "Shota Rustaveli St Corridor Looking South Past Neoclassical Row & Post Office",
+    "lat": 42.3270475,
+    "lon": 42.6010929,
+    "heading": 180.0,
+    "pitch": 0.0,
+    "fov": 75.0,
+    "panoid": "0DMlnHRZF8Jn798KCEe6pw",
+    "captureDate": "Jun 2026",
+    "refImage": "/home/antigravity/.gemini/jetski/brain/v1/default/jetski_remote_agents_3p_devbox/e046cd75-ed9c-4d8b-900f-9e76efc05a1e/scratch/sv_catalog/sv_11_rustaveli_corridor_south.png",
+    "osmIds": [
+      "way/652976819",
+      "way/652976815"
+    ],
+    "description": "June 2026 street-corridor view looking South (180°) down Shota Rustaveli St. Shows the Neoclassical Row receding on the right, Post Office breeze-block cantilever projecting dramatically beyond it, wide concrete sidewalks on both sides, mature shade trees lining the park/eastern side, and parked cars along the curb.",
+    "keyCheckItems": [
+      "Correct street alignment & continuous sidewalks along both sides of Rustaveli St",
+      "Post Office cantilevered volume clearly visible south of Neoclassical Row",
+      "Lush park-side tree canopy along east edge of roadway"
+    ]
+  },
+  {
+    "id": "SV-12",
+    "zone": "zone2_post_prometheus_terracotta",
+    "label": "Shota Rustaveli Square Looking West — Orion Bas-Relief & Hotel Prometheus",
+    "lat": 42.3275352,
+    "lon": 42.601304,
+    "heading": 275.0,
+    "pitch": 6.0,
+    "fov": 85.0,
+    "panoid": "8oZefKmIqMR1JD_cJV4i2A",
+    "captureDate": "Jun 2026",
+    "refImage": "/home/antigravity/.gemini/jetski/brain/v1/default/jetski_remote_agents_3p_devbox/e046cd75-ed9c-4d8b-900f-9e76efc05a1e/scratch/sv_catalog/sv_12_orion_prometheus_west.png",
+    "osmIds": [
+      "way/652976826",
+      "way/1474267989"
+    ],
+    "description": "June 2026 panoramic view across Shota Rustaveli Square looking West (275°). Shows Orion Bas-Relief Hall (`652976826`) on left with its huge carved ochre Soviet sculptural relief panel and lush green ivy climbing the corner, and Hotel Prometheus (`1474267989`) center-right with its crisp white 4-story massing, symmetrical 4-arch flanking top wings against dark green recessed soffits, white/iron square perimeter fence with black arched pergola gateway, and wide asphalt square.",
+    "keyCheckItems": [
+      "Orion Hall: large sculpted ochre Soviet bas-relief panel + green ivy on right corner",
+      "Hotel Prometheus: 4 stories, crisp white stucco, twin flanking top-floor 4-arch wings with dark forest-green recessed soffits",
+      "Cream stone-pier & black wrought-iron perimeter fence + central arched steel pergola gateway in front of Prometheus",
+      "Wide open asphalt square with parked cars along the fence curb"
+    ]
+  },
+  {
+    "id": "SV-13",
+    "zone": "zone2_post_prometheus_terracotta",
+    "label": "Shota Rustaveli Square Looking NW — Hotel Prometheus & Terracotta-Fin Hall",
+    "lat": 42.3275352,
+    "lon": 42.601304,
+    "heading": 312.0,
+    "pitch": 6.0,
+    "fov": 85.0,
+    "panoid": "8oZefKmIqMR1JD_cJV4i2A",
+    "captureDate": "Jun 2026",
+    "refImage": "/home/antigravity/.gemini/jetski/brain/v1/default/jetski_remote_agents_3p_devbox/e046cd75-ed9c-4d8b-900f-9e76efc05a1e/scratch/sv_catalog/sv_13_prometheus_terracotta_nw.png",
+    "osmIds": [
+      "way/1474267989",
+      "way/652976823"
+    ],
+    "description": "June 2026 view looking NW (312°) from Shota Rustaveli Square capturing Hotel Prometheus on left and the striking sloped concrete/terracotta-fin wedge of Terracotta-Fin `HOTEL` Hall (`652976823`) on right, framing the entrance to Lado Avaliani Street.",
+    "keyCheckItems": [
+      "Relative scale and spacing between Hotel Prometheus (4F white) and Terracotta-Fin Hall (sloped grey concrete + terracotta fins)",
+      "Terracotta-Fin Hall roof visibly sloping upward from South (left) to North (right)",
+      "Wide open asphalt square apron connecting into Avaliani St"
+    ]
+  },
+  {
+    "id": "SV-14",
+    "zone": "zone2_post_prometheus_terracotta",
+    "label": "Old Univermag (Argonauts Bas-Relief) — West Elevation on Akaki Tsereteli St",
+    "lat": 42.3281764,
+    "lon": 42.5990456,
+    "heading": 85.0,
+    "pitch": 6.0,
+    "fov": 85.0,
+    "panoid": "CIHM0ogKEICAgICG7rH5ggE",
+    "captureDate": "Oct 2021",
+    "refImage": "/home/antigravity/.gemini/jetski/brain/v1/default/jetski_remote_agents_3p_devbox/e046cd75-ed9c-4d8b-900f-9e76efc05a1e/scratch/sv_catalog/sv_14_old_univermag_argonauts.png",
+    "osmIds": [
+      "relation/3999286"
+    ],
+    "description": "Straight-on elevation looking East (85°) from Akaki Tsereteli St at the monumental Abandoned Old Univermag (`relation/3999286`). Shows long 3-story weathered grey concrete Soviet modernist facade with recessed ground-floor colonnade/arcade, vertical upper concrete wall fins/slits, flat overhanging roof fascia, and the famous Soviet Argonauts carved stone bas-relief panel.",
+    "keyCheckItems": [
+      "Long 86m 3-story grey concrete Soviet modernist block with inner courtyard hole preserved",
+      "Recessed dark ground-floor arcade behind concrete columns",
+      "Vertical upper concrete rib/slit rhythm and carved Soviet Argonauts bas-relief mural"
+    ]
+  },
+  {
+    "id": "SV-15",
+    "zone": "zone2_post_prometheus_terracotta",
+    "label": "Terracotta-Fin HOTEL Hall — Straight-On East Frontal",
+    "lat": 42.3281959,
+    "lon": 42.6012898,
+    "heading": 265.0,
+    "pitch": 6.0,
+    "fov": 85.0,
+    "panoid": "Me4Tk2-Q1BdjVykTO9p1lA",
+    "captureDate": "Jun 2026",
+    "refImage": "/home/antigravity/.gemini/jetski/brain/v1/default/jetski_remote_agents_3p_devbox/e046cd75-ed9c-4d8b-900f-9e76efc05a1e/scratch/sv_catalog/sv_15_terracotta_fin_hall_frontal.png",
+    "osmIds": [
+      "way/652976823"
+    ],
+    "description": "Razor-sharp June 2026 straight-on elevation looking West (265°) at Terracotta-Fin `HOTEL` Hall (`652976823`) from Avaliani/Rustaveli junction. Shows the 6 thick inward-sloping deep terracotta-red structural fins with light-grey concrete front edges, roof beam sloping upward left-to-right (8.4m S -> 12.2m N), recessed dark-tinted steel-grid curtain glass wall, horizontal terracotta entrance canopy over center bays, 5-step granite podium, and vertical dark metallic `HOTEL` letters on the leftmost fin.",
+    "keyCheckItems": [
+      "Exact 6 inward-sloping deep terracotta-red (#9c3f34) trapezoidal piers with light-grey concrete leading edges",
+      "Distinctive upward roof slope from South (left) to North (right) over dark steel-grid curtain glass",
+      "Horizontal terracotta-red entrance canopy + 5-step grey podium base + vertical 'HOTEL' letters on leftmost pier"
+    ]
+  },
+  {
+    "id": "SV-16",
+    "zone": "zone3_sanatorium_miner",
+    "label": "Sanatorium Miner (Shakhtiori) — Arched Gatehouse & Street Fence (June 2026)",
+    "lat": 42.3281959,
+    "lon": 42.6012898,
+    "heading": 62.0,
+    "pitch": 5.0,
+    "fov": 85.0,
+    "panoid": "Me4Tk2-Q1BdjVykTO9p1lA",
+    "captureDate": "Jun 2026",
+    "refImage": "/home/antigravity/.gemini/jetski/brain/v1/default/jetski_remote_agents_3p_devbox/e046cd75-ed9c-4d8b-900f-9e76efc05a1e/scratch/sv_catalog/sv_16_miner_gatehouse_june2026.png",
+    "osmIds": [
+      "way/300801351"
+    ],
+    "description": "June 2026 straight-on view looking ENE (62°) from Avaliani junction toward Sanatorium Miner's monumental whitewashed classical arched gatehouse (`minerGate`), flanked by square fluted cream concrete piers with pyramidal caps and weathered teal/green iron spear fencing under towering pines & broadleaf park trees.",
+    "keyCheckItems": [
+      "Whitewashed classical double-arch / triple-bay pedestrian+vehicle gatehouse set cleanly along road curve",
+      "Flanking weathered cream fluted square piers + teal/green wrought-iron spear fence on low stone plinth",
+      "Towering dark conifers & lush deciduous canopy enclosing the sanatorium park"
+    ]
+  },
+  {
+    "id": "SV-17",
+    "zone": "zone3_sanatorium_miner",
+    "label": "Sanatorium Miner — Arched Gatehouse Architectural Detail Close-Up",
+    "lat": 42.3283156,
+    "lon": 42.6014843,
+    "heading": 65.0,
+    "pitch": 8.0,
+    "fov": 90.0,
+    "panoid": "CIHM0ogKEICAgICG7ozPPg",
+    "captureDate": "Oct 2021",
+    "refImage": "/home/antigravity/.gemini/jetski/brain/v1/default/jetski_remote_agents_3p_devbox/e046cd75-ed9c-4d8b-900f-9e76efc05a1e/scratch/sv_catalog/sv_17_miner_gatehouse_closeup.png",
+    "osmIds": [
+      "way/300801351"
+    ],
+    "description": "Close-up photosphere right at Sanatorium Miner's arched gatehouse showing carved molded cornices, fluted pilasters, arched pedestrian portal, weathered cream limestone plaster, and entry drive ascending into the wooded courtyard.",
+    "keyCheckItems": [
+      "Detailed classical cornice, fluted square piers, and round-arched pedestrian side portal",
+      "Paved park drive ascending behind gatehouse toward the basalt fountain & curved facade"
+    ]
+  },
+  {
+    "id": "SV-18",
+    "zone": "zone3_sanatorium_miner",
+    "label": "Sanatorium Miner (Shakhtiori) — Courtyard Basalt Fountain & Curved Colonnade",
+    "lat": 42.3284233,
+    "lon": 42.6026534,
+    "heading": 15.0,
+    "pitch": 10.0,
+    "fov": 90.0,
+    "panoid": "CIHM0ogKEICAgIC6nfauwAE",
+    "captureDate": "Photosphere",
+    "refImage": "/home/antigravity/.gemini/jetski/brain/v1/default/jetski_remote_agents_3p_devbox/e046cd75-ed9c-4d8b-900f-9e76efc05a1e/scratch/sv_catalog/sv_18_miner_courtyard_fountain_facade.png",
+    "osmIds": [
+      "way/300801351",
+      "way/960644338"
+    ],
+    "description": "Iconic courtyard photosphere looking NNE (15°) directly across the rectangular dark basalt tiered fountain basin (`way/960644338`) with stepped stone perimeter, up to Sanatorium Miner's monumental 4-story sweeping curved golden-limestone Stalinist colonnade (`way/300801351`), central projecting 5-scalloped-arch Georgian-Islamic portico, grand double-flight stone staircases flanking the arched rust-iron lower portal, and oxidized rust-red pitched roof.",
+    "keyCheckItems": [
+      "Foreground rectangular tiered dark basalt fountain basin with central sculpted pedestal & stone balustrade coping",
+      "Monumental sweeping concave curved 4-story golden-ochre limestone colonnade (167m span)",
+      "Central projecting 5-scalloped-arch portico above elevated terrace, double-flight stone stairs & recessed rust-iron arch gate",
+      "Oxidized rust-red pitched hipped roof + eastern square colonnaded rooftop belvedere cupola"
+    ]
+  },
+  {
+    "id": "SV-19",
+    "zone": "zone4_avaliani_east",
+    "label": "Lado Avaliani St Entry (0m) — Looking NW Past Terracotta Hall & Miner Fence",
+    "lat": 42.3281959,
+    "lon": 42.6012898,
+    "heading": 342.0,
+    "pitch": 5.0,
+    "fov": 85.0,
+    "panoid": "Me4Tk2-Q1BdjVykTO9p1lA",
+    "captureDate": "Jun 2026",
+    "refImage": "/home/antigravity/.gemini/jetski/brain/v1/default/jetski_remote_agents_3p_devbox/e046cd75-ed9c-4d8b-900f-9e76efc05a1e/scratch/sv_catalog/sv_19_avaliani_entry_corridor_nw.png",
+    "osmIds": [
+      "way/652976823",
+      "way/300801351"
+    ],
+    "description": "June 2026 corridor shot looking NNW (342°) into the eastern entrance of Lado Avaliani Street. Terracotta-Fin Hall on left, Sanatorium Miner teal fence + classical piers + tall park trees on right, wide curved asphalt entry with concrete curbs and sidewalks.",
+    "keyCheckItems": [
+      "Terracotta-Fin Hall dramatic sloped facade anchoring left corner",
+      "Miner fluted piers & green iron fence curving up right sidewalk under tall trees",
+      "Continuous concrete sidewalks + asphalt road climbing gently NW"
+    ]
+  },
+  {
+    "id": "SV-20",
+    "zone": "zone4_avaliani_east",
+    "label": "East Avaliani (+25m) — Terracotta Hall North Side & Miner Fence",
+    "lat": 42.3284286,
+    "lon": 42.6012899,
+    "heading": 230.0,
+    "pitch": 5.0,
+    "fov": 85.0,
+    "panoid": "5VQAKI_Cf3nKUU17w6Lwmg",
+    "captureDate": "Jun 2026",
+    "refImage": "/home/antigravity/.gemini/jetski/brain/v1/default/jetski_remote_agents_3p_devbox/e046cd75-ed9c-4d8b-900f-9e76efc05a1e/scratch/sv_catalog/sv_20_avaliani_e01_terracotta_north_flank.png",
+    "osmIds": [
+      "way/652976823"
+    ],
+    "description": "June 2026 view looking SW (230°) at +25m up Avaliani St showing the striking sloped grey concrete NORTH side elevation of Terracotta-Fin Hall (sloping down toward west with ribbed concrete panels + framed red wall graphic) and its paved concrete parking apron.",
+    "keyCheckItems": [
+      "Sloped trapezoidal grey concrete north side wall of Terracotta-Fin Hall (tallest at east front, lower at west rear)",
+      "Paved asphalt/concrete apron in front of north flank (no grass clipping road)"
+    ]
+  },
+  {
+    "id": "SV-21",
+    "zone": "zone4_avaliani_east",
+    "label": "East Avaliani (+25m) — Sanatorium Miner Fluted Piers & Green Iron Fence",
+    "lat": 42.3284286,
+    "lon": 42.6012899,
+    "heading": 50.0,
+    "pitch": 5.0,
+    "fov": 85.0,
+    "panoid": "5VQAKI_Cf3nKUU17w6Lwmg",
+    "captureDate": "Jun 2026",
+    "refImage": "/home/antigravity/.gemini/jetski/brain/v1/default/jetski_remote_agents_3p_devbox/e046cd75-ed9c-4d8b-900f-9e76efc05a1e/scratch/sv_catalog/sv_21_avaliani_e01_miner_outer_fence.png",
+    "osmIds": [
+      "way/300801351"
+    ],
+    "description": "June 2026 view looking NE (50°) directly at Sanatorium Miner's outer street boundary along East Avaliani St: tall weathered cream fluted square piers with molded pyramid caps, low stone base wall, green/teal wrought-iron vertical-bar fencing, and dense overgrown ivy & park forest behind.",
+    "keyCheckItems": [
+      "Weathered cream fluted concrete piers + low stone plinth + green/teal wrought-iron fencing",
+      "Concrete sidewalk + roadside drainage curb + dense green forest canopy behind fence"
+    ]
+  },
+  {
+    "id": "SV-22",
+    "zone": "zone4_avaliani_east",
+    "label": "East Avaliani (+45m) — Looking NW Approaching Avaliani #3 & Miner Corner",
+    "lat": 42.3285886,
+    "lon": 42.6011346,
+    "heading": 322.0,
+    "pitch": 5.0,
+    "fov": 85.0,
+    "panoid": "g_W0Pta9F8mHnyO7Psi0_g",
+    "captureDate": "Jun 2026",
+    "refImage": "/home/antigravity/.gemini/jetski/brain/v1/default/jetski_remote_agents_3p_devbox/e046cd75-ed9c-4d8b-900f-9e76efc05a1e/scratch/sv_catalog/sv_22_avaliani_e02_corridor_nw_45m.png",
+    "osmIds": [
+      "way/798924154",
+      "way/798924157",
+      "way/300801351"
+    ],
+    "description": "June 2026 corridor shot looking NW (322°) at +45m along East Avaliani St. Shows the transition from Sanatorium Miner's green-iron-and-pier fence on the right to the stone compound wall, dense green hillside shrubs on left leading to Avaliani #3, tall Italian cypress ahead on left, and continuous concrete sidewalks.",
+    "keyCheckItems": [
+      "Continuous uphill grade climbing NW along Lado Avaliani St",
+      "Miner fluted pier fence ending on right; dense garden foliage on left before house #3",
+      "Tall columnar Italian cypress silhouette ahead on SW sidewalk edge"
+    ]
+  },
+  {
+    "id": "SV-23",
+    "zone": "zone4_avaliani_east",
+    "label": "East Avaliani (+65m, VP1) — NE Side: Miner Stone Compound Wall & Rusted Gate",
+    "lat": 42.3287243,
+    "lon": 42.600959,
+    "heading": 40.0,
+    "pitch": 5.0,
+    "fov": 85.0,
+    "panoid": "fmzeTSIz34WnHmyDgjtEdA",
+    "captureDate": "Jun 2026",
+    "refImage": "/home/antigravity/.gemini/jetski/brain/v1/default/jetski_remote_agents_3p_devbox/e046cd75-ed9c-4d8b-900f-9e76efc05a1e/scratch/sv_catalog/sv_23_avaliani_e03_vp1_ne_miner_wall.png",
+    "osmIds": [
+      "way/798924157"
+    ],
+    "description": "June 2026 straight-on view looking NE (40°) at way/798924157: tall rough-hewn tan/grey rectangular stone-block compound wall with vertical grey concrete pilasters, trailing ivy, wide rusted iron double driveway gate, and weathered concrete sidewalk/apron.",
+    "keyCheckItems": [
+      "Tall tan/grey cut-stone compound wall with square concrete pilasters & draping ivy",
+      "Weathered rusted iron double driveway gate inset between stone piers",
+      "2-story ochre/tan residence partially visible behind trees & wall"
+    ]
+  },
+  {
+    "id": "SV-24",
+    "zone": "zone4_avaliani_east",
+    "label": "East Avaliani (+65m, VP1) — SW Side: Avaliani St #3 & Tall Italian Cypress",
+    "lat": 42.3287243,
+    "lon": 42.600959,
+    "heading": 225.0,
+    "pitch": 5.0,
+    "fov": 85.0,
+    "panoid": "fmzeTSIz34WnHmyDgjtEdA",
+    "captureDate": "Jun 2026",
+    "refImage": "/home/antigravity/.gemini/jetski/brain/v1/default/jetski_remote_agents_3p_devbox/e046cd75-ed9c-4d8b-900f-9e76efc05a1e/scratch/sv_catalog/sv_24_avaliani_e03_vp1_sw_house3.png",
+    "osmIds": [
+      "way/798924154"
+    ],
+    "description": "June 2026 straight-on view looking SW (225°) at Avaliani St #3 (`way/798924154`): 1-story cream-beige Georgian house with terracotta-red hipped roof, recessed porch, green metal double driveway gate on left, weathered cut-stone perimeter wall with U-shaped iron grille inserts, green `3` house plaque, and a towering columnar Italian cypress rising right from the sidewalk.",
+    "keyCheckItems": [
+      "1-story weathered cream house with terracotta hipped roof & recessed veranda",
+      "Towering dark-green Italian cypress directly on the SW sidewalk edge",
+      "Weathered limestone retaining wall with piers, green metal gate, and concrete sidewalk"
+    ]
+  },
+  {
+    "id": "SV-25",
+    "zone": "zone4_avaliani_east",
+    "label": "East Avaliani (+65m, VP1) — Looking NW Straight Up Residential Corridor",
+    "lat": 42.3287243,
+    "lon": 42.600959,
+    "heading": 315.0,
+    "pitch": 5.0,
+    "fov": 85.0,
+    "panoid": "fmzeTSIz34WnHmyDgjtEdA",
+    "captureDate": "Jun 2026",
+    "refImage": "/home/antigravity/.gemini/jetski/brain/v1/default/jetski_remote_agents_3p_devbox/e046cd75-ed9c-4d8b-900f-9e76efc05a1e/scratch/sv_catalog/sv_25_avaliani_e03_vp1_nw_corridor.png",
+    "osmIds": [
+      "way/798924154",
+      "way/798924158",
+      "way/798924159",
+      "way/1474672716"
+    ],
+    "description": "June 2026 iconic corridor perspective looking NW (315°) up East Avaliani St. Shows continuous stone pier & U-grille retaining walls lining BOTH concrete sidewalks, Avaliani #3 + towering Italian cypress on left, Ochre Stairs House (`798924158`) on right, tall windmill fan palm mid-left, Central Hotel's dark charcoal mansard roof crowning the crest straight ahead, galvanized curved-arm LED streetlamps, and black overhead utility wires.",
+    "keyCheckItems": [
+      "Continuous concrete sidewalks + weathered limestone pier & U-grille walls on BOTH sides",
+      "Central Hotel pale-yellow + dark charcoal mansard silhouette centered at top of hill",
+      "Tall fan palm mid-left, tall Italian cypress foreground-left, curved-arm streetlamps & overhead wires"
+    ]
+  },
+  {
+    "id": "SV-26",
+    "zone": "zone4_avaliani_east",
+    "label": "East Avaliani (+95m, VP2) — NE Side: Cream Clipped-Gable & Ochre Stairs Houses",
+    "lat": 42.3289254,
+    "lon": 42.6007061,
+    "heading": 35.0,
+    "pitch": 5.0,
+    "fov": 85.0,
+    "panoid": "fpBPaiGQBlkPEngZin-N8g",
+    "captureDate": "Jun 2026",
+    "refImage": "/home/antigravity/.gemini/jetski/brain/v1/default/jetski_remote_agents_3p_devbox/e046cd75-ed9c-4d8b-900f-9e76efc05a1e/scratch/sv_catalog/sv_26_avaliani_e04_vp2_ne_ochre_cream.png",
+    "osmIds": [
+      "way/798924158",
+      "way/798924159",
+      "way/798924160"
+    ],
+    "description": "Clean June 2026 view (no UI bars!) looking NE (35°) at Ochre House with exterior concrete/metal stairs (`798924158`, right) and Cream Clipped-Gable / Jerkinhead Residence (`798924159`, left with twin vertical upper windows & light galvanized metal roof), fronted by the iconic stepped limestone pier wall with U-shaped curved black wrought-iron grilles, lush fig/palm foliage, and electrical meter boxes.",
+    "keyCheckItems": [
+      "Left house (798924159): 2-story cream stucco, jerkinhead/clipped gable light-metal roof, twin vertical windows",
+      "Right house (798924158): 2-story ochre stucco with visible exterior staircase & white doorway canopy",
+      "Stepped limestone pier retaining wall with U-shaped black wrought-iron grilles along concrete sidewalk"
+    ]
+  },
+  {
+    "id": "SV-27",
+    "zone": "zone4_avaliani_east",
+    "label": "East Avaliani (+95m, VP2) — SW Side: Mint-Green Bay-Window House & Fan Palm",
+    "lat": 42.3289254,
+    "lon": 42.6007061,
+    "heading": 220.0,
+    "pitch": 5.0,
+    "fov": 85.0,
+    "panoid": "fpBPaiGQBlkPEngZin-N8g",
+    "captureDate": "Jun 2026",
+    "refImage": "/home/antigravity/.gemini/jetski/brain/v1/default/jetski_remote_agents_3p_devbox/e046cd75-ed9c-4d8b-900f-9e76efc05a1e/scratch/sv_catalog/sv_27_avaliani_e04_vp2_sw_mint_bay.png",
+    "osmIds": [
+      "way/798924155",
+      "way/1474267981"
+    ],
+    "description": "June 2026 straight-on view looking SW (220°) at the Mint-Green Bay-Window House (`798924155`) with projecting canted left bay, pale seafoam-mint stucco, grey/silver metal hipped roof, dark-gable neighbor (`1474267981`) peeking right, tall shaggy Chinese windmill fan palm right-of-center, and ivy-draped limestone pier wall along the concrete sidewalk.",
+    "keyCheckItems": [
+      "2-story pale mint-green house with projecting left bay & light-grey hipped roof",
+      "Tall shaggy Chinese windmill fan palm rising on right side of yard",
+      "Ivy-draped low limestone pier wall + charcoal metal gate + continuous concrete sidewalk"
+    ]
+  },
+  {
+    "id": "SV-28",
+    "zone": "zone4_avaliani_east",
+    "label": "East Avaliani (+115m) — SW Side: Dark-Gable Structure & Long Beige Transition",
+    "lat": 42.3290549,
+    "lon": 42.6005296,
+    "heading": 215.0,
+    "pitch": 5.0,
+    "fov": 85.0,
+    "panoid": "AoopWxPkIA0PK6wNF-4Uuw",
+    "captureDate": "Jun 2026",
+    "refImage": "/home/antigravity/.gemini/jetski/brain/v1/default/jetski_remote_agents_3p_devbox/e046cd75-ed9c-4d8b-900f-9e76efc05a1e/scratch/sv_catalog/sv_28_avaliani_e05_gap3_sw_mint_beige.png",
+    "osmIds": [
+      "way/798924155",
+      "way/1474267981",
+      "way/798924156"
+    ],
+    "description": "Clean June 2026 view looking SW (215°) filling the gap between VP2 and VP3: shows Mint Bay House + tall fan palm on left, Dark-Gable Courtyard Structure (`1474267981`) in center behind dark iron driveway gate & parked dark SUV, and the start of Long Sand-Beige Residence (`798924156`) on right, plus wooden utility pole & overhead cables.",
+    "keyCheckItems": [
+      "Dark-gable 1-2F structure tucked behind black iron gate between Mint Bay and Long Beige houses",
+      "Concrete sidewalk + curb + wooden utility pole + sagging black overhead cables"
+    ]
+  },
+  {
+    "id": "SV-29",
+    "zone": "zone4_avaliani_east",
+    "label": "East Avaliani (+135m, VP3) — NE Side: Khinkali House+ & Dental Clinic",
+    "lat": 42.3291686,
+    "lon": 42.6003308,
+    "heading": 30.0,
+    "pitch": 5.0,
+    "fov": 85.0,
+    "panoid": "cpoJK0S-whF_6aoOdLTEsg",
+    "captureDate": "Jun 2026",
+    "refImage": "/home/antigravity/.gemini/jetski/brain/v1/default/jetski_remote_agents_3p_devbox/e046cd75-ed9c-4d8b-900f-9e76efc05a1e/scratch/sv_catalog/sv_29_avaliani_e06_vp3_ne_khinkali.png",
+    "osmIds": [
+      "way/801354946"
+    ],
+    "description": "Razor-sharp June 2026 straight-on view looking NE (30°) at Khinkali House+ & Dental Clinic (`way/801354946`): 1-story flat-roofed commercial block clad in warm two-tone rustic tan/grey cobblestone masonry with 3 wide semicircular arched bays (glazed restaurant entries left/center, arched white-baluster stepped terrace on right), black rectangular sign `ხინკლის სახლი +` upper-left, bright green oval `Dental Clinic` sign right-center, paved asphalt/concrete parking pull-off with parked white marshrutkas/cars, concrete utility pole + overhead cables.",
+    "keyCheckItems": [
+      "1-story flat-roofed rustic tan/grey cobblestone masonry facade with 3 semicircular arched bays",
+      "Left: black sign 'ხინკლის სახლი +', wide concrete steps, side awning; Right: raised white baluster terrace + green oval 'Dental Clinic' sign",
+      "Wide paved asphalt pull-off in front (NOT grass!) with parked vehicles & concrete utility pole"
+    ]
+  },
+  {
+    "id": "SV-30",
+    "zone": "zone4_avaliani_east",
+    "label": "East Avaliani (+135m, VP3) — SW Side: Long Sand-Beige Residence & Sidewalk Bench",
+    "lat": 42.3291686,
+    "lon": 42.6003308,
+    "heading": 215.0,
+    "pitch": 5.0,
+    "fov": 85.0,
+    "panoid": "cpoJK0S-whF_6aoOdLTEsg",
+    "captureDate": "Jun 2026",
+    "refImage": "/home/antigravity/.gemini/jetski/brain/v1/default/jetski_remote_agents_3p_devbox/e046cd75-ed9c-4d8b-900f-9e76efc05a1e/scratch/sv_catalog/sv_30_avaliani_e06_vp3_sw_beige_long.png",
+    "osmIds": [
+      "way/798924156"
+    ],
+    "description": "June 2026 straight-on view looking SW (215°) at the Long Sand-Beige Residence (`way/798924156`): 1-story elongated beige/cream Georgian house with charcoal/dark metal hipped roof, fronted by an ivy-draped low stone pier fence, silver/grey scrolled iron driveway gate on right, wooden/metal sidewalk bench, concrete utility pole, and wide concrete sidewalk.",
+    "keyCheckItems": [
+      "1-story elongated sand-beige house (23.6m wide) with dark hipped roof",
+      "Ivy-draped low limestone pier wall + silver scrolled iron driveway gate on right + sidewalk bench",
+      "Continuous raised concrete sidewalk + concrete curb"
+    ]
+  },
+  {
+    "id": "SV-31",
+    "zone": "zone4_avaliani_east",
+    "label": "East Avaliani (+135m, VP3) — Looking WNW Past Khinkali House+ Toward Central Hotel",
+    "lat": 42.3291686,
+    "lon": 42.6003308,
+    "heading": 298.0,
+    "pitch": 5.0,
+    "fov": 85.0,
+    "panoid": "cpoJK0S-whF_6aoOdLTEsg",
+    "captureDate": "Jun 2026",
+    "refImage": "/home/antigravity/.gemini/jetski/brain/v1/default/jetski_remote_agents_3p_devbox/e046cd75-ed9c-4d8b-900f-9e76efc05a1e/scratch/sv_catalog/sv_31_avaliani_e06_vp3_nw_corridor.png",
+    "osmIds": [
+      "way/801354946",
+      "way/1474672716",
+      "way/798924156"
+    ],
+    "description": "June 2026 corridor shot looking WNW (298°) from outside Khinkali House+ straight toward Central Hotel & Cafe Migel (`1474672716`) cresting the road ahead, showing the sidewalk, overhead power lines crisscrossing the street, utility poles, and lush garden walls.",
+    "keyCheckItems": [
+      "Khinkali House+ cobblestone facade on right foreground",
+      "Central Hotel 4F cream stucco + dark mansard roof straight ahead on right crest",
+      "Multiple overhead black cables crossing the road from concrete poles"
+    ]
+  },
+  {
+    "id": "SV-32",
+    "zone": "zone4_avaliani_east",
+    "label": "East Avaliani (+170m, VP4) — NE Side: Blooming Wisteria Wall, Terracotta House & Central Hotel East",
+    "lat": 42.3293539,
+    "lon": 42.5999025,
+    "heading": 25.0,
+    "pitch": 5.0,
+    "fov": 85.0,
+    "panoid": "12DmFsg09tOM57YqwjaNSQ",
+    "captureDate": "Jun 2026",
+    "refImage": "/home/antigravity/.gemini/jetski/brain/v1/default/jetski_remote_agents_3p_devbox/e046cd75-ed9c-4d8b-900f-9e76efc05a1e/scratch/sv_catalog/sv_32_avaliani_e07_wisteria_central_east.png",
+    "osmIds": [
+      "way/1474672716",
+      "way/798924162"
+    ],
+    "description": "June 2026 view looking NNE (25°) at the lush purple-blooming wisteria draping over the stone retaining wall right in front of the terracotta-orange gabled house (`798924162`), alongside the East elevation of Central Hotel (`1474672716`) with its recessed dark-railed corner balconies, 3 stacked white split-AC condensers, and dark charcoal mansard roof.",
+    "keyCheckItems": [
+      "Central Hotel East elevation: recessed balconies with black rails + stacked white split-AC units + dark charcoal mansard roof",
+      "Dense green ivy & blooming purple wisteria draping over limestone retaining wall in front of terracotta-orange gabled house (`798924162`)"
+    ]
+  },
+  {
+    "id": "SV-33",
+    "zone": "zone4_avaliani_east",
+    "label": "East Avaliani (+175m) — Straight-On Central Hotel & Cafe Migel (June 2026)",
+    "lat": 42.3293934,
+    "lon": 42.5997948,
+    "heading": 12.0,
+    "pitch": 7.0,
+    "fov": 85.0,
+    "panoid": "lXvKBK56ZOqr4j6xyeWTkQ",
+    "captureDate": "Jun 2026",
+    "refImage": "/home/antigravity/.gemini/jetski/brain/v1/default/jetski_remote_agents_3p_devbox/e046cd75-ed9c-4d8b-900f-9e76efc05a1e/scratch/sv_catalog/sv_33_avaliani_e07_central_hotel_frontal.png",
+    "osmIds": [
+      "way/1474672716",
+      "way/1474672717"
+    ],
+    "description": "Clean unobstructed June 2026 straight-on frontal looking NNE (12°) at Central Hotel & Cafe Migel (`way/1474672716`): 3 stories of warm pale-yellow stucco + tall 4th-story dark-charcoal mansard roof with 2 front dormers, 3 vertical dark-framed window bays (center bay recessed with black wrought-iron Juliette balconies on 2F/3F), projecting dark-glass stairwell tower with red overhang on the left (West) flank, paved gravel/concrete forecourt, galvanized picket gate on right, and burgundy Nikora Supermarket (`1474672717`) immediately left!",
+    "keyCheckItems": [
+      "3-story pale warm-yellow stucco + steep dark-charcoal mansard 4F roof with 2 gable dormers",
+      "3 symmetrical vertical dark-framed window bays + black iron Juliette railings on center 2F/3F",
+      "Dark-glazed vertical stairwell wing on West (left) edge + paved parking apron + burgundy Nikora immediately left"
+    ]
+  },
+  {
+    "id": "SV-34",
+    "zone": "zone4_avaliani_east",
+    "label": "East Avaliani (+170m, VP4) — SW Side: Vine-Draped Wall & Red-Orange Gate",
+    "lat": 42.3293539,
+    "lon": 42.5999025,
+    "heading": 210.0,
+    "pitch": 5.0,
+    "fov": 85.0,
+    "panoid": "12DmFsg09tOM57YqwjaNSQ",
+    "captureDate": "Jun 2026",
+    "refImage": "/home/antigravity/.gemini/jetski/brain/v1/default/jetski_remote_agents_3p_devbox/e046cd75-ed9c-4d8b-900f-9e76efc05a1e/scratch/sv_catalog/sv_34_avaliani_e07_vp4_sw_red_gate.png",
+    "osmIds": [
+      "way/798924156",
+      "way/798924163"
+    ],
+    "description": "June 2026 view looking SW (210°) opposite Central Hotel showing dense overhanging green trees, red-orange driveway gate tucked beneath a vine pergola on left, weathered stone-and-iron pier wall, concrete sidewalk, and parked hatchback.",
+    "keyCheckItems": [
+      "Continuous low stone pier & iron grille retaining wall draped in lush green vines",
+      "Red-orange metal driveway gate under vine canopy + dense tall broadleaf trees behind",
+      "Concrete sidewalk + curb + asphalt street"
+    ]
+  },
+  {
+    "id": "SV-35",
+    "zone": "zone4_avaliani_east",
+    "label": "East Avaliani (+175m) — Corridor Looking WNW Toward Nikora & Silknet",
+    "lat": 42.3293934,
+    "lon": 42.5997948,
+    "heading": 288.0,
+    "pitch": 5.0,
+    "fov": 85.0,
+    "panoid": "lXvKBK56ZOqr4j6xyeWTkQ",
+    "captureDate": "Jun 2026",
+    "refImage": "/home/antigravity/.gemini/jetski/brain/v1/default/jetski_remote_agents_3p_devbox/e046cd75-ed9c-4d8b-900f-9e76efc05a1e/scratch/sv_catalog/sv_35_avaliani_e07_nw_toward_nikora.png",
+    "osmIds": [
+      "way/1474672716",
+      "way/1474672717",
+      "way/801354940",
+      "way/798924163"
+    ],
+    "description": "Clean June 2026 corridor shot looking WNW (288°) from Central Hotel straight down toward burgundy Nikora Supermarket (right), tall dark Italian cypress beside Nikora, crisp white 2-story Silknet/Hotel Imereti block straight ahead, and dense tree-lined stone wall on left.",
+    "keyCheckItems": [
+      "Central Hotel dark glass stairwell edge on far right -> deep burgundy Nikora Supermarket -> tall cypress -> white 2F Silknet block",
+      "Continuous concrete sidewalks, curved-arm streetlamp, concrete utility pole & overhead crossing wires"
+    ]
+  },
+  {
+    "id": "SV-36",
+    "zone": "zone4_avaliani_mid",
+    "label": "Mid Avaliani (+205m) — NE Side: Nikora Supermarket & Clothing Pavilion",
+    "lat": 42.3294942,
+    "lon": 42.5994394,
+    "heading": 15.0,
+    "pitch": 5.0,
+    "fov": 85.0,
+    "panoid": "DR6VBnSiwVymfkhJhAQfBQ",
+    "captureDate": "Jun 2026",
+    "refImage": "/home/antigravity/.gemini/jetski/brain/v1/default/jetski_remote_agents_3p_devbox/e046cd75-ed9c-4d8b-900f-9e76efc05a1e/scratch/sv_catalog/sv_36_avaliani_m01_nikora_frontal.png",
+    "osmIds": [
+      "way/1474672717",
+      "way/801354940"
+    ],
+    "description": "June 2026 view looking NNE (15°) at Nikora Supermarket (`1474672717`, right: deep burgundy composite metal facade with gently waved parapet, white `ნიკორა` Georgian logo, red/glass entry, paved concrete forecourt), tall columnar Italian cypress center, 1-story flat-roofed grey glass clothing pavilion up 5 concrete steps center-left, ornate black arched wrought-iron courtyard gate, and East white side wall of Silknet (`801354940`) on far left.",
+    "keyCheckItems": [
+      "Nikora: 1-story deep burgundy composite cladding with curved/waved top parapet & crisp 'ნიკორა' sign",
+      "Tall columnar Italian cypress standing cleanly between Nikora & adjacent 1F grey glass pavilion",
+      "Ornate black arched wrought-iron courtyard gate flush with white Silknet East wall + wide paved parking forecourt"
+    ]
+  },
+  {
+    "id": "SV-37",
+    "zone": "zone4_avaliani_mid",
+    "label": "Mid Avaliani (+225m) — North Side: Silknet South End & Traffic Junction",
+    "lat": 42.3295383,
+    "lon": 42.5992018,
+    "heading": 15.0,
+    "pitch": 6.0,
+    "fov": 85.0,
+    "panoid": "NPGzC0xmpt1pgD8gF4vztA",
+    "captureDate": "Jun 2026",
+    "refImage": "/home/antigravity/.gemini/jetski/brain/v1/default/jetski_remote_agents_3p_devbox/e046cd75-ed9c-4d8b-900f-9e76efc05a1e/scratch/sv_catalog/sv_37_avaliani_m02_silknet_south_end.png",
+    "osmIds": [
+      "way/801354940"
+    ],
+    "description": "June 2026 straight-on view looking NNE (15°) at the 12.7m South end of Silknet / Hotel Imereti (`way/801354940`): 2-story crisp white stucco with stepped parapet, blue `SILKNET` window sign on left ground bay, dark green side door on right, grassy landscaped median strip with yucca/agave palms in front, traffic signal pole, and parked white marshrutka on Tsereteli St left.",
+    "keyCheckItems": [
+      "12.7m South white stucco end of 801354940 with blue Silknet window bay (left) and green door (right)",
+      "Triangular raised grass/yucca island + concrete curb + traffic signal pole at Tsereteli St corner"
+    ]
+  },
+  {
+    "id": "SV-38",
+    "zone": "zone4_avaliani_mid",
+    "label": "Akaki Tsereteli St — Straight-On 38.4m West Frontage of Silknet, Impex & Hotel Imereti",
+    "lat": 42.3297417,
+    "lon": 42.5990377,
+    "heading": 85.0,
+    "pitch": 6.0,
+    "fov": 85.0,
+    "panoid": "C_Iqir_ubkfb3Jy3Xi_EUQ",
+    "captureDate": "Jun 2026",
+    "refImage": "/home/antigravity/.gemini/jetski/brain/v1/default/jetski_remote_agents_3p_devbox/e046cd75-ed9c-4d8b-900f-9e76efc05a1e/scratch/sv_catalog/sv_38_tsereteli_silknet_west_frontage.png",
+    "osmIds": [
+      "way/801354940"
+    ],
+    "description": "CRITICAL June 2026 straight-on view looking East (85°) from Akaki Tsereteli St directly at the FULL 38.4m main commercial frontage of `way/801354940`! Shows left-to-right: white stepped parapet with black oval `IMERETI HOTEL` sign + curved white arched entrance canopy + 2F black iron balcony -> green `IMPEX` pharmacy -> `კიდო-კიდო` (Kido-Kido) bakery -> TBC ATM & blue `სილქნეტი / SILKNET` storefront on right, all elevated on a full-length 5-step concrete terrace behind an asphalt parking apron.",
+    "keyCheckItems": [
+      "ALL 5 storefronts sit on the 38.4m WEST face (brg=271°) along Akaki Tsereteli St, NOT the 12.7m South end!",
+      "Crisp white 2-story stucco with stepped parapet, black oval 'IMERETI HOTEL' sign, curved white entry arch & 2F black wrought-iron balcony",
+      "Left-to-right signage: Hotel Imereti -> Impex Pharmacy (green) -> Kido-Kido -> TBC/Silknet (blue) above continuous 5-step concrete terrace"
+    ]
+  },
+  {
+    "id": "SV-39",
+    "zone": "zone4_avaliani_mid",
+    "label": "Akaki Tsereteli St — Straight-On East Elevation of Magniti & Hotel Terrace",
+    "lat": 42.3297417,
+    "lon": 42.5990377,
+    "heading": 265.0,
+    "pitch": 6.0,
+    "fov": 85.0,
+    "panoid": "C_Iqir_ubkfb3Jy3Xi_EUQ",
+    "captureDate": "Jun 2026",
+    "refImage": "/home/antigravity/.gemini/jetski/brain/v1/default/jetski_remote_agents_3p_devbox/e046cd75-ed9c-4d8b-900f-9e76efc05a1e/scratch/sv_catalog/sv_39_tsereteli_magniti_east_elevation.png",
+    "osmIds": [
+      "way/1474672742",
+      "way/1474672741"
+    ],
+    "description": "CRITICAL June 2026 straight-on view looking West (265°) from Akaki Tsereteli St directly at the East elevation of Magniti Market & Hotel Terrace (`1474672742`) + Hotel Terrace North Wing (`1474672741`). Shows sandstone-tile ground arcade with red-bordered `სასტუმრო / CRYSTAL` commercial fronts, recessed 2nd-floor white-railed balconies, cantilevered 3rd-floor timber-eaved terrace bays with potted greenery, and dark burgundy/brown hipped roof.",
+    "keyCheckItems": [
+      "3-story sandstone/cream East elevation facing Tsereteli St with recessed 2F balconies & white railings",
+      "Deep dark-brown cantilevered overhanging 3F eaves + potted greenery + burgundy metal hipped roof",
+      "Ground-floor red-bordered commercial bays + paved concrete sidewalk & street curb"
+    ]
+  },
+  {
+    "id": "SV-40",
+    "zone": "zone4_avaliani_mid",
+    "label": "Mid Avaliani (+225m) — Corridor Looking WNW Across Tsereteli Traffic Light",
+    "lat": 42.3295383,
+    "lon": 42.5992018,
+    "heading": 282.0,
+    "pitch": 6.0,
+    "fov": 85.0,
+    "panoid": "NPGzC0xmpt1pgD8gF4vztA",
+    "captureDate": "Jun 2026",
+    "refImage": "/home/antigravity/.gemini/jetski/brain/v1/default/jetski_remote_agents_3p_devbox/e046cd75-ed9c-4d8b-900f-9e76efc05a1e/scratch/sv_catalog/sv_40_avaliani_m02_junction_corridor_wnw.png",
+    "osmIds": [
+      "way/1474672742",
+      "way/1299964566",
+      "way/801354940"
+    ],
+    "description": "June 2026 corridor view looking WNW (282°) straight through the Lado Avaliani / Akaki Tsereteli traffic-light intersection. Shows Magniti & Hotel Terrace 3-story sandstone corner dead ahead on right, Clean House east corner on left, traffic lights + blue crosswalk signs, white Georgian marshrutkas, and heavy web of overhead black power/telecom cables.",
+    "keyCheckItems": [
+      "Wide 4-way asphalt intersection with traffic signal posts, crosswalk signs & continuous sidewalks",
+      "Magniti & Hotel Terrace 3-story corner block anchoring the NW quadrant cleanly",
+      "Multi-strand sagging overhead black utility cables crossing the intersection"
+    ]
+  },
+  {
+    "id": "SV-41",
+    "zone": "zone4_avaliani_mid",
+    "label": "Mid Avaliani (+245m) — SW Side: Clean House East Walkway, Blue Patio Umbrella & PayBox",
+    "lat": 42.3295781,
+    "lon": 42.5988562,
+    "heading": 205.0,
+    "pitch": 5.0,
+    "fov": 85.0,
+    "panoid": "JlvPKpUVE8T8-hK-kiUB9Q",
+    "captureDate": "Jun 2026",
+    "refImage": "/home/antigravity/.gemini/jetski/brain/v1/default/jetski_remote_agents_3p_devbox/e046cd75-ed9c-4d8b-900f-9e76efc05a1e/scratch/sv_catalog/sv_41_avaliani_m03_clean_house_east_walkway.png",
+    "osmIds": [
+      "way/1299964566",
+      "way/652975673"
+    ],
+    "description": "June 2026 view looking SSW (205°) right at the NE corner of Clean House (`way/1299964566`): clearly shows the East side fast-food/kiosk walkway with its blue square patio umbrella & outdoor cafe tables, orange-and-white Bank of Georgia PayBox on the sidewalk corner, red fruit/press kiosk under shade trees on left, yield & blue crosswalk signs, circular white projecting barbershop sign, and Bank of Georgia (`652975673`) rising behind.",
+    "keyCheckItems": [
+      "Clean House East walkway: recessed fast-food stalls + blue square patio umbrella + outdoor cafe chairs",
+      "Orange-and-white Bank of Georgia PayBox kiosk on NE sidewalk corner + yield/crosswalk sign pole",
+      "Historic 1-story neoclassical molded dentil cornice wrapping cleanly from North front onto East walkway wall"
+    ]
+  },
+  {
+    "id": "SV-42",
+    "zone": "zone4_avaliani_mid",
+    "label": "Mid Avaliani (+260m) — Straight-On SW Frontal of Magniti Market & Hotel Terrace",
+    "lat": 42.3296041,
+    "lon": 42.5987494,
+    "heading": 20.0,
+    "pitch": 7.0,
+    "fov": 85.0,
+    "panoid": "43A5iniAE59vBl22Ot0tog",
+    "captureDate": "Jun 2026",
+    "refImage": "/home/antigravity/.gemini/jetski/brain/v1/default/jetski_remote_agents_3p_devbox/e046cd75-ed9c-4d8b-900f-9e76efc05a1e/scratch/sv_catalog/sv_42_avaliani_m03_magniti_sw_frontal.png",
+    "osmIds": [
+      "way/1474672742"
+    ],
+    "description": "Clean June 2026 straight-on view looking NNE (20°) at the SW Avaliani St frontal of Magniti Market & Hotel Terrace (`way/1474672742`): sandstone-tan tiled 1F piers framing glazed supermarket doors + bold red `მაგნიტი` fascia sign, 2F & 3F warm beige stucco with vertical glass windows, cantilevered wrap-around 2F white-railed balcony on right corner, dark-brown deep overhanging eaves, wide concrete sidewalk, and blue/white payment terminal.",
+    "keyCheckItems": [
+      "Bold red 'მაგნიტი' (Magniti) fascia sign centered over ground-floor glass entrance + sandstone piers",
+      "3 stories with 2F wrap-around corner balcony (right) & deep dark-brown overhanging 3F eaves",
+      "Wide raised concrete sidewalk + curb + blue PayBox kiosk"
+    ]
+  },
+  {
+    "id": "SV-43",
+    "zone": "zone4_avaliani_mid",
+    "label": "Mid Avaliani (+260m) — Straight-On North Frontal of Clean House & Barbershop",
+    "lat": 42.3296041,
+    "lon": 42.5987494,
+    "heading": 190.0,
+    "pitch": 5.0,
+    "fov": 85.0,
+    "panoid": "43A5iniAE59vBl22Ot0tog",
+    "captureDate": "Jun 2026",
+    "refImage": "/home/antigravity/.gemini/jetski/brain/v1/default/jetski_remote_agents_3p_devbox/e046cd75-ed9c-4d8b-900f-9e76efc05a1e/scratch/sv_catalog/sv_43_avaliani_m03_clean_house_frontal.png",
+    "osmIds": [
+      "way/1299964566",
+      "way/652975673"
+    ],
+    "description": "Clean June 2026 straight-on view looking South (190°) at Clean House, Barbershop & Fast-Food Corner (`way/1299964566`): 1-story historic 1950s pale-cream/sage neoclassical commercial block with molded dentil cornice, arched barbershop/currency bay + circular white wall sign on left, bold bright YELLOW `სუფთა სახლი / CLEAN HOUSE` fascia sign on right, orange-and-white Bank of Georgia PayBox on left corner, asphalt parking strip in front, and 3-story Bank of Georgia (`652975673`) rising immediately behind on right.",
+    "keyCheckItems": [
+      "1-story historic dentil-cornice commercial block (~4.6m tall) — NOT taller than 1 floor!",
+      "Bright yellow 'სუფთა სახლი / CLEAN HOUSE' sign over right bay; arched doorway + circular wall sign on left",
+      "Orange-and-white Bank of Georgia PayBox at NE corner + paved parking apron + overhead power wires"
+    ]
+  },
+  {
+    "id": "SV-44",
+    "zone": "zone4_avaliani_mid",
+    "label": "Mid Avaliani (+282m) — NE Side: Tskaltubo Public & Art School",
+    "lat": 42.3296691,
+    "lon": 42.5984981,
+    "heading": 25.0,
+    "pitch": 5.0,
+    "fov": 85.0,
+    "panoid": "fi3olkQqIV7MZoItULaUwA",
+    "captureDate": "Jun 2026",
+    "refImage": "/home/antigravity/.gemini/jetski/brain/v1/default/jetski_remote_agents_3p_devbox/e046cd75-ed9c-4d8b-900f-9e76efc05a1e/scratch/sv_catalog/sv_44_avaliani_m04_public_school_frontal.png",
+    "osmIds": [
+      "way/652975478",
+      "way/1474672742"
+    ],
+    "description": "Razor-sharp June 2026 straight-on view looking NNE (25°) at Tskaltubo Public & Art School (`way/652975478`): 2-story weathered cut-limestone ashlar Stalinist civic block on dark grey stone plinth, flat parapet roofline, 1F windows with white diamond-patterned security grilles, 3 white split-AC condensers on 2F, central vertical steel downspout, right-side brown double door under small dark-burgundy corrugated canopy, concrete sidewalk with parked sedans, and Magniti right edge.",
+    "keyCheckItems": [
+      "2-story weathered cut-limestone block with visible ashlar mortar grid & dark grey stone plinth",
+      "Flat roofline coping, diamond window bars on 1F, 3 white AC units, brown right entrance under burgundy canopy",
+      "Continuous concrete sidewalk & asphalt roadside parking"
+    ]
+  },
+  {
+    "id": "SV-45",
+    "zone": "zone4_avaliani_mid",
+    "label": "Mid Avaliani (+282m) — SW Side: Bank of Georgia & Market 'Sesili'",
+    "lat": 42.3296691,
+    "lon": 42.5984981,
+    "heading": 205.0,
+    "pitch": 5.0,
+    "fov": 85.0,
+    "panoid": "fi3olkQqIV7MZoItULaUwA",
+    "captureDate": "Jun 2026",
+    "refImage": "/home/antigravity/.gemini/jetski/brain/v1/default/jetski_remote_agents_3p_devbox/e046cd75-ed9c-4d8b-900f-9e76efc05a1e/scratch/sv_catalog/sv_45_avaliani_m04_bank_of_georgia_sesili.png",
+    "osmIds": [
+      "way/652975673",
+      "way/1474672715"
+    ],
+    "description": "Razor-sharp June 2026 straight-on view looking SSW (205°) at Bank of Georgia & Market 'Sesili' (`way/652975673`): symmetrical 3-story + attic cream stucco commercial building with burgundy-red hipped metal roof, TWO symmetrical triangular roof dormers flanking a tall vertical gridded-glass central stairwell, 3F black wrought-iron Juliette balconies, bright red `მარკეტი სესილი` / Coca-Cola fascia left, white+orange Bank of Georgia (`საქართველოს ბანკი`) storefront + bright yellow-orange diesel backup generator box + tall cypress on right, side-street bakery (`1474672715`) left, heavy overhead utility cable web.",
+    "keyCheckItems": [
+      "Symmetrical 3F cream building + burgundy hipped roof + 2 gable dormers + central vertical glass stairwell",
+      "Left 1F: bright red 'მარკეტი სესილი' canopy; Right 1F: white+orange Bank of Georgia + yellow-orange generator box + cypress",
+      "Heavy overhead cable spans from concrete utility poles + wide paved asphalt parking apron"
+    ]
+  },
+  {
+    "id": "SV-46",
+    "zone": "zone5_imereti_bazaar_butano",
+    "label": "Imereti Square (+325m) — South Side: Pastry House 'Aphrodite' & Courtyard Gate",
+    "lat": 42.3298487,
+    "lon": 42.5980472,
+    "heading": 210.0,
+    "pitch": 5.0,
+    "fov": 85.0,
+    "panoid": "CIHM0ogKEICAgIDGoo-x8QE",
+    "captureDate": "Oct 2021",
+    "refImage": "/home/antigravity/.gemini/jetski/brain/v1/default/jetski_remote_agents_3p_devbox/e046cd75-ed9c-4d8b-900f-9e76efc05a1e/scratch/sv_catalog/sv_46_imereti_sq_aphrodite_pastry_frontal.png",
+    "osmIds": [
+      "way/1202845128",
+      "way/1474672713"
+    ],
+    "description": "Straight-on view looking SSW (210°) directly at Pastry House 'Aphrodite' & Beer Shop (`way/1202845128`): 1-story warm peach stucco facade with red ribbed metal roof, prominent light-blue hanging sign `ნამცხვრის სახლი აფროდიტე` (Pastry House Aphrodite), brown timber-framed shop doors/windows, white balustrade beside right bay, and curved grey iron courtyard double gate immediately left.",
+    "keyCheckItems": [
+      "1-story peach stucco + red ribbed pitched roof + light-blue 'ნამცხვრის სახლი აფროდიტე' facade sign",
+      "Curved grey wrought-iron double courtyard gate immediately East (left) of Aphrodite"
+    ]
+  },
+  {
+    "id": "SV-47",
+    "zone": "zone5_imereti_bazaar_butano",
+    "label": "Imereti Square (+335m) — South Bazaar Row: Beer Gallery, Merlin & 2F Gifts",
+    "lat": 42.3299063,
+    "lon": 42.5979311,
+    "heading": 205.0,
+    "pitch": 5.0,
+    "fov": 85.0,
+    "panoid": "f6uUrGxSkMZ5FyL5s9Z_Bg",
+    "captureDate": "Jun 2026",
+    "refImage": "/home/antigravity/.gemini/jetski/brain/v1/default/jetski_remote_agents_3p_devbox/e046cd75-ed9c-4d8b-900f-9e76efc05a1e/scratch/sv_catalog/sv_47_imereti_sq_south_bazaar_row.png",
+    "osmIds": [
+      "way/1202845128",
+      "way/1474672713",
+      "way/1474672712"
+    ],
+    "description": "Clean June 2026 straight-on view (no UI bars!) looking SSW (205°) at the South Bazaar commercial strip: left `ლუდის გალერეა / BEER GALLERY` (`1202845128`, dark/gold fascia beside Aphrodite peach pastry wing), center Beauty Salon Merlin (`1474672713`, 1F glass doors & clothing display rack), right 2-story white/grey gabled block (`1474672712`) with bold bright MAGENTA/PINK ground fascia `საჩუქრები · სათამაშოები` (Gifts/Toys), concrete sidewalk & parked cars.",
+    "keyCheckItems": [
+      "Left-to-right exact shop sequence: Beer Gallery/Aphrodite (1F) -> Merlin Salon (1F) -> 2-Story Gifts/Toys (bright magenta fascia, gabled roof)",
+      "Wide paved sidewalk/apron connecting cleanly into Imereti Square asphalt"
+    ]
+  },
+  {
+    "id": "SV-48",
+    "zone": "zone5_imereti_bazaar_butano",
+    "label": "Imereti Square — Credo Bank (East) & Nikala Hotel / Pharmadepot (North)",
+    "lat": 42.3303263,
+    "lon": 42.5986444,
+    "heading": 5.0,
+    "pitch": 7.0,
+    "fov": 85.0,
+    "panoid": "_tV1_SVVRT1KUz6QrdrABQ",
+    "captureDate": "Jun 2026",
+    "refImage": "/home/antigravity/.gemini/jetski/brain/v1/default/jetski_remote_agents_3p_devbox/e046cd75-ed9c-4d8b-900f-9e76efc05a1e/scratch/sv_catalog/sv_48_imereti_sq_north_credo_nikala.png",
+    "osmIds": [
+      "way/938206078",
+      "way/810171161",
+      "way/798924293"
+    ],
+    "description": "CRITICAL June 2026 straight-on view looking North (5°) across Imereti Square directly at Nikala Hotel & Pharmadepot (`way/938206078`)! Reveals real Nikala Hotel is a 3-story curved-corner contemporary hotel with sage-green vertical bays, tan brick/stone piers, curved green-tinted glass corner tower, teal-green `ფარმადეპო / PHARMADEPOT` ground signage, and blue-and-red rooftop sign `ნიკალა / NIKALA` (NOT peach stucco with emerald roof!). Wide asphalt Imereti Square parking expanse in foreground.",
+    "keyCheckItems": [
+      "Nikala Hotel: 3-story sage-green + tan stone piers + curved green-glass corner tower (FIX current peach/emerald model!)",
+      "Teal-green ground 'ფარმადეპო' pharmacy signage + rooftop blue/red 'ნიკალა / NIKALA' sign",
+      "Wide paved asphalt Imereti Square expanse with parked sedans and marshrutkas"
+    ]
+  },
+  {
+    "id": "SV-49",
+    "zone": "zone5_imereti_bazaar_butano",
+    "label": "Imereti Square East Side — Credo Bank Straight-On Frontal",
+    "lat": 42.3303393,
+    "lon": 42.5989963,
+    "heading": 85.0,
+    "pitch": 6.0,
+    "fov": 85.0,
+    "panoid": "RVNpyN6SmCrZpCzIy0TTxQ",
+    "captureDate": "Jun 2026",
+    "refImage": "/home/antigravity/.gemini/jetski/brain/v1/default/jetski_remote_agents_3p_devbox/e046cd75-ed9c-4d8b-900f-9e76efc05a1e/scratch/sv_catalog/sv_49_imereti_sq_credo_bank_frontal.png",
+    "osmIds": [
+      "way/810171161"
+    ],
+    "description": "CRITICAL June 2026 straight-on view looking East (85°) across Imereti Square at Credo Bank (`way/810171161`). Reveals Credo Bank is a 2-story horizontal red-maroon-banded commercial block (NOT a 3-story cream hipped house!): deep maroon upper fascia band across full 26m frontage, white ground-floor colonnade piers, orange-red `კრედო ბანკი` signage on left, wide concrete steps & asphalt square parking.",
+    "keyCheckItems": [
+      "Credo Bank: 2-story flat-roofed commercial block with bold continuous deep-maroon 2F fascia band (FIX current 3F cream hipped model!)",
+      "White ground-floor columns/bays + 'კრედო ბანკი' signage on left + concrete steps + wide asphalt parking"
+    ]
+  },
+  {
+    "id": "SV-50",
+    "zone": "zone5_imereti_bazaar_butano",
+    "label": "Central Bazaar — Tskaltubo Market Arched Hall SE Barrel-Vault Gable",
+    "lat": 42.3302191,
+    "lon": 42.5977251,
+    "heading": 308.0,
+    "pitch": 8.0,
+    "fov": 85.0,
+    "panoid": "tu6HFsC1dOH0iNqYsy8uDg",
+    "captureDate": "Jun 2026",
+    "refImage": "/home/antigravity/.gemini/jetski/brain/v1/default/jetski_remote_agents_3p_devbox/e046cd75-ed9c-4d8b-900f-9e76efc05a1e/scratch/sv_catalog/sv_50_market_hall_se_gable.png",
+    "osmIds": [
+      "way/798924292",
+      "way/798924293"
+    ],
+    "description": "Razor-sharp June 2026 straight-on view looking NW (308°) across Tskaltubo Market Plaza (`way/1474672739`) directly at the monumental steel-and-glass arched barrel-vault SE gable of Tskaltubo Market Arched Hall (`way/798924292`). Shows curved steel arch rib framing gridded glass lunette, lower flanking rectangular market wings, rusty overhanging produce awning on blue posts, dark charcoal vendor canopy tent, packed market parking plaza, and Market Plaza Strip (`798924293`) curving off to the right.",
+    "keyCheckItems": [
+      "Monumental wide steel-and-glass curved barrel-vault gable facing SE onto Market Plaza",
+      "Flanking lower side wings + continuous ground produce awning with blue posts & charcoal market tent",
+      "Wide asphalt Market Plaza forecourt filled with parked cars/vans (no grass)"
+    ]
+  },
+  {
+    "id": "SV-51",
+    "zone": "zone5_imereti_bazaar_butano",
+    "label": "Central Bazaar — Market Plaza Strip (Ori Nabiji, PSP & Aversi) & Produce Stalls",
+    "lat": 42.3302191,
+    "lon": 42.5977251,
+    "heading": 35.0,
+    "pitch": 5.0,
+    "fov": 85.0,
+    "panoid": "tu6HFsC1dOH0iNqYsy8uDg",
+    "captureDate": "Jun 2026",
+    "refImage": "/home/antigravity/.gemini/jetski/brain/v1/default/jetski_remote_agents_3p_devbox/e046cd75-ed9c-4d8b-900f-9e76efc05a1e/scratch/sv_catalog/sv_51_market_plaza_strip_nabiji.png",
+    "osmIds": [
+      "way/798924293"
+    ],
+    "description": "June 2026 view looking NE (35°) from Market Plaza at the 53.6m 1-story gabled commercial strip (`way/798924293`) housing green `ორი ნაბიჯი` (Ori Nabiji), blue `PSP`, and `ავერსი` (Aversi) pharmacies under a corrugated overhang with concrete entry steps, plus colorful vendor umbrellas & fresh watermelon/produce tables lining the plaza right.",
+    "keyCheckItems": [
+      "1-story 53.6m gabled commercial strip with corrugated roof overhang & concrete entry steps",
+      "Readable green 'ორი ნაბიჯი' and blue 'PSP' / 'ავერსი' shopfronts along plaza edge",
+      "Coral/pink vendor umbrellas & produce stalls on asphalt plaza"
+    ]
+  },
+  {
+    "id": "SV-52",
+    "zone": "zone5_imereti_bazaar_butano",
+    "label": "West Bazaar (+385m) — 2-Story Bazaar Gallery West (801354934) & Dental/Pepsi/Fruit (1474672711)",
+    "lat": 42.3300014,
+    "lon": 42.5974501,
+    "heading": 205.0,
+    "pitch": 5.0,
+    "fov": 85.0,
+    "panoid": "A1ZF7xEaj4htX-6rDsID_Q",
+    "captureDate": "Jun 2026",
+    "refImage": "/home/antigravity/.gemini/jetski/brain/v1/default/jetski_remote_agents_3p_devbox/e046cd75-ed9c-4d8b-900f-9e76efc05a1e/scratch/sv_catalog/sv_52_bazaar_west_gallery_court_june2026.png",
+    "osmIds": [
+      "way/801354934",
+      "way/1474672711"
+    ],
+    "description": "Razor-sharp June 2026 straight-on view looking SSW (205°) into the courtyard of the 2-Story Bazaar Gallery West (`way/801354934`) and adjacent Dental/Pepsi/Fruit building (`way/1474672711`, left edge). Shows the iconic U-shaped 2-story beige/cream gallery with **terracotta-red hipped roof** (note: real roof is terracotta-red metal, not grey!), continuous open 2nd-floor balcony with square stucco columns & horizontal white/blue railings, diagonal exterior concrete-and-metal staircase ascending on right, curved green polycarbonate canopy on `1474672711` left, and parked blue marshrutka on paved concrete courtyard.",
+    "keyCheckItems": [
+      "U-shaped 2-story beige gallery (`801354934`) with TERRACOTTA-RED hipped roof (fix grey roof in current model!)",
+      "Continuous open 2nd-floor exterior balcony gallery + square columns + diagonal exterior staircase on right",
+      "Left (`1474672711`): 2-story cream corner with curved green translucent canopy & dental/produce ground bays"
+    ]
+  },
+  {
+    "id": "SV-53",
+    "zone": "zone5_imereti_bazaar_butano",
+    "label": "West Bazaar (+405m) — Market Hall SW Avaliani Flank & Produce Stalls Corridor",
+    "lat": 42.3300779,
+    "lon": 42.5972313,
+    "heading": 298.0,
+    "pitch": 5.0,
+    "fov": 85.0,
+    "panoid": "rYcTeVDb6CQMouxg4fxS3g",
+    "captureDate": "Jun 2026",
+    "refImage": "/home/antigravity/.gemini/jetski/brain/v1/default/jetski_remote_agents_3p_devbox/e046cd75-ed9c-4d8b-900f-9e76efc05a1e/scratch/sv_catalog/sv_53_market_hall_sw_avaliani_flank.png",
+    "osmIds": [
+      "way/798924292",
+      "way/801354934",
+      "way/1474672737"
+    ],
+    "description": "June 2026 corridor view looking WNW (298°) right alongside the SW Avaliani St flank of Tskaltubo Market Arched Hall (`way/798924292`, right: concrete lower wall + tall translucent corrugated ribbed upper wall + overhanging sloped market canopy) and green-roofed fruit/produce stalls (`way/801354934` west wing, left with pink umbrella & wooden fruit crates) stretching toward Market West Annex (`1474672737`).",
+    "keyCheckItems": [
+      "Market Hall SW Avaliani flank correctly placed on SW wall (u = lb.minU, NOT NE back wall!)",
+      "Concrete lower wall + translucent corrugated upper clerestory panel rhythm along SW flank",
+      "Left side: green corrugated produce stall awning, fruit crates & pink umbrella along narrow busy Avaliani asphalt"
+    ]
+  },
+  {
+    "id": "SV-54",
+    "zone": "zone5_imereti_bazaar_butano",
+    "label": "West Bazaar (+435m) — Market West Annex East Bakery ('საცხობი') & Passage",
+    "lat": 42.3302237,
+    "lon": 42.5969255,
+    "heading": 30.0,
+    "pitch": 5.0,
+    "fov": 85.0,
+    "panoid": "5w1SvFOCo9kHe0gxpX2IKQ",
+    "captureDate": "Jun 2026",
+    "refImage": "/home/antigravity/.gemini/jetski/brain/v1/default/jetski_remote_agents_3p_devbox/e046cd75-ed9c-4d8b-900f-9e76efc05a1e/scratch/sv_catalog/sv_54_market_west_annex_bakery.png",
+    "osmIds": [
+      "way/1474672737"
+    ],
+    "description": "June 2026 view looking NE (30°) at the east end of Market West Industrial Annex (`way/1474672737`) showing weathered grey concrete ground bay, corrugated galvanized upper wall cladding, bold orange-bordered Georgian bakery sign `საცხობი`, and open covered market passageway leading behind.",
+    "keyCheckItems": [
+      "Weathered grey stucco/concrete 1F + vertical corrugated galvanized sheet cladding above",
+      "Georgian bakery sign 'საცხობი' framing open market passage on left"
+    ]
+  },
+  {
+    "id": "SV-55",
+    "zone": "zone5_imereti_bazaar_butano",
+    "label": "West Avaliani (+465m) — NE Side: Market West Annex 2F & Rusty Chimney",
+    "lat": 42.3303644,
+    "lon": 42.5966076,
+    "heading": 30.0,
+    "pitch": 5.0,
+    "fov": 85.0,
+    "panoid": "7KbTEhOHHw0ASJDOqkhEyg",
+    "captureDate": "Jun 2026",
+    "refImage": "/home/antigravity/.gemini/jetski/brain/v1/default/jetski_remote_agents_3p_devbox/e046cd75-ed9c-4d8b-900f-9e76efc05a1e/scratch/sv_catalog/sv_55_market_west_annex_chimney.png",
+    "osmIds": [
+      "way/1474672737"
+    ],
+    "description": "June 2026 straight-on view looking NE (30°) at Market West Industrial Annex (`way/1474672737`): street-edge 1-story rough pebbledash concrete wall topped with wavy grey asbestos corrugated roof + iconic tall rusted-brown vertical metal chimney flue with square cap, backed by the taller 2nd-story ribbon-windowed industrial hall and sagging overhead power lines.",
+    "keyCheckItems": [
+      "Street-edge rough grey pebbledash concrete wall + wavy grey asbestos roof lip",
+      "Tall rusted-brown vertical metal chimney flue with square cap rising above roof edge",
+      "Recessed 2nd-story industrial hall with horizontal ribbon windows rising behind"
+    ]
+  },
+  {
+    "id": "SV-56",
+    "zone": "zone5_imereti_bazaar_butano",
+    "label": "West Avaliani (+465m) — SW Side: Maroon Corrugated Fence Residence",
+    "lat": 42.3303644,
+    "lon": 42.5966076,
+    "heading": 210.0,
+    "pitch": 5.0,
+    "fov": 85.0,
+    "panoid": "7KbTEhOHHw0ASJDOqkhEyg",
+    "captureDate": "Jun 2026",
+    "refImage": "/home/antigravity/.gemini/jetski/brain/v1/default/jetski_remote_agents_3p_devbox/e046cd75-ed9c-4d8b-900f-9e76efc05a1e/scratch/sv_catalog/sv_56_avaliani_west_maroon_fence.png",
+    "osmIds": [
+      "way/801354923"
+    ],
+    "description": "June 2026 view looking SW (210°) opposite Market West Annex showing the tall weathered maroon-red corrugated sheet-metal fence sitting on a low concrete curb screening `way/801354923`, backed by dense lush green garden canopy.",
+    "keyCheckItems": [
+      "Tall weathered maroon corrugated metal perimeter fence on low concrete curb",
+      "Dense lush green deciduous trees & garden foliage rising directly behind fence"
+    ]
+  },
+  {
+    "id": "SV-57",
+    "zone": "zone5_imereti_bazaar_butano",
+    "label": "West Avaliani (+495m) — NE Side: Bus Station Street-Edge Precast Wall & Fig Tree",
+    "lat": 42.3305013,
+    "lon": 42.5962786,
+    "heading": 25.0,
+    "pitch": 5.0,
+    "fov": 85.0,
+    "panoid": "LpLAso5pjD0cEqaJUml83Q",
+    "captureDate": "Jun 2026",
+    "refImage": "/home/antigravity/.gemini/jetski/brain/v1/default/jetski_remote_agents_3p_devbox/e046cd75-ed9c-4d8b-900f-9e76efc05a1e/scratch/sv_catalog/sv_57_busstation_perimeter_fig_wall.png",
+    "osmIds": [
+      "way/1474672736",
+      "way/1474672731"
+    ],
+    "description": "June 2026 straight-on view looking NNE (25°) at the Bus Station street-edge perimeter annex (`way/1474672736`): rough weathered grey concrete/stone masonry wall capped with exposed hollow-core precast concrete roof slabs, heavily overgrown on the left by a huge spreading green fig tree.",
+    "keyCheckItems": [
+      "Rough grey concrete perimeter annex wall topped with exposed hollow-core precast slab edge",
+      "Large leafy green fig tree overflowing the western corner of the wall onto the roadside verge"
+    ]
+  },
+  {
+    "id": "SV-58",
+    "zone": "zone5_imereti_bazaar_butano",
+    "label": "Bus Station LLC 'BUTANO' — Straight-On WNW Terminal & Boarding Apron (June 2026)",
+    "lat": 42.3307481,
+    "lon": 42.5960375,
+    "heading": 122.0,
+    "pitch": 5.0,
+    "fov": 85.0,
+    "panoid": "fKQFaDlSfO3bi4j6FgZ73Q",
+    "captureDate": "Jun 2026",
+    "refImage": "/home/antigravity/.gemini/jetski/brain/v1/default/jetski_remote_agents_3p_devbox/e046cd75-ed9c-4d8b-900f-9e76efc05a1e/scratch/sv_catalog/sv_58_busstation_butano_apron_frontal.png",
+    "osmIds": [
+      "way/1474672731",
+      "way/1474672736"
+    ],
+    "description": "GOLDMINE June 2026 straight-on view looking ESE (122°) from the bus yard directly across the concrete/asphalt boarding apron at Bus Station LLC 'BUTANO' (`way/1474672731`)! Shows the 1-story pale mint-aqua stucco terminal, deep cantilevered crisp white flat roof canopy with bold RED GEORGIAN LETTERING `ავტოსადგური` centered on the WNW fascia (plus subtle green trim), 4 dark-framed windows/doors with teal lower sill panels, wooden waiting bench on raised concrete curb platform, wide asphalt/concrete boarding yard, and lush hillside greenery behind.",
+    "keyCheckItems": [
+      "1-story pale mint-aqua (#63c7b2 / #8fd4c4) terminal building with deep overhanging crisp white canopy",
+      "Bold RED Georgian fascia text 'ავტოსადგური' (Bus Station) centered on WNW canopy fascia",
+      "Raised concrete boarding platform + waiting bench + wide paved asphalt/concrete yard (ZERO grass on yard!)"
+    ]
+  },
+  {
+    "id": "SV-59",
+    "zone": "zone5_imereti_bazaar_butano",
+    "label": "Bus Station LLC 'BUTANO' (+515m) — Avaliani St Corner & Boarding Yard",
+    "lat": 42.3306015,
+    "lon": 42.5960688,
+    "heading": 55.0,
+    "pitch": 5.0,
+    "fov": 85.0,
+    "panoid": "LUfi4MOnkoEVP4wJM3oUTw",
+    "captureDate": "Jun 2026",
+    "refImage": "/home/antigravity/.gemini/jetski/brain/v1/default/jetski_remote_agents_3p_devbox/e046cd75-ed9c-4d8b-900f-9e76efc05a1e/scratch/sv_catalog/sv_59_busstation_butano_junction_side.png",
+    "osmIds": [
+      "way/1474672731",
+      "way/1474672725",
+      "way/1474672736"
+    ],
+    "description": "June 2026 corner view looking NE (55°) from Avaliani St junction directly into the Bus Station boarding yard. Shows BOTH the SW end and WNW canopy face of the pale-mint Bus Station building on right, white concrete lane-divider median blocks down the center of the bus yard, parked white Georgian marshrutkas, low yard outbuildings (`1474672725`) on left, and overhead utility pole + wires.",
+    "keyCheckItems": [
+      "Mint-aqua Bus Station corner clearly visible from Avaliani St (no blocking wall over the yard entry!)",
+      "White concrete jersey/curb divider blocks running down center of boarding apron + parked white marshrutkas",
+      "Low concrete yard shops/outbuildings flanking West edge of bus yard"
+    ]
+  },
+  {
+    "id": "SV-60",
+    "zone": "zone5_imereti_bazaar_butano",
+    "label": "West Avaliani (+545m) — NE Side: Cinder-Block & Galvanized Hall + Bus Station Peek",
+    "lat": 42.3307244,
+    "lon": 42.5957616,
+    "heading": 30.0,
+    "pitch": 5.0,
+    "fov": 85.0,
+    "panoid": "S8q9yYot7ZwPIFuGYvzgDg",
+    "captureDate": "Jun 2026",
+    "refImage": "/home/antigravity/.gemini/jetski/brain/v1/default/jetski_remote_agents_3p_devbox/e046cd75-ed9c-4d8b-900f-9e76efc05a1e/scratch/sv_catalog/sv_60_avaliani_west_cinder_hall.png",
+    "osmIds": [
+      "way/1474672723",
+      "way/1474672731"
+    ],
+    "description": "June 2026 straight-on view looking NE (30°) at the 33.8m 1-story weathered grey stone/cinder-block wall hall (`way/1474672723`) with rusted galvanized corrugated sheet-metal upper band along its right half, climbing green ivy cluster, gravel roadside shoulder, blue wheeled dumpsters right, and mint Bus Station (`1474672731`) visible on the far right.",
+    "keyCheckItems": [
+      "33.8m 1-story rough weathered grey stone/cinder-block wall + rusted galvanized corrugated upper sheet panel",
+      "Climbing green ivy cluster on east end + wheeled blue dumpsters + mint Bus Station peeking far right"
+    ]
+  },
+  {
+    "id": "SV-61",
+    "zone": "zone5_imereti_bazaar_butano",
+    "label": "West Avaliani (+545m) — SW Side: Turquoise Fence, Trimmed Hedge & Peach House",
+    "lat": 42.3307244,
+    "lon": 42.5957616,
+    "heading": 210.0,
+    "pitch": 5.0,
+    "fov": 85.0,
+    "panoid": "S8q9yYot7ZwPIFuGYvzgDg",
+    "captureDate": "Jun 2026",
+    "refImage": "/home/antigravity/.gemini/jetski/brain/v1/default/jetski_remote_agents_3p_devbox/e046cd75-ed9c-4d8b-900f-9e76efc05a1e/scratch/sv_catalog/sv_61_avaliani_west_end_peach_hedge.png",
+    "osmIds": [
+      "way/801354917",
+      "way/801354916",
+      "way/801354907"
+    ],
+    "description": "June 2026 straight-on view looking SW (210°) at the West End south residential strip: weathered turquoise metal-and-concrete panel fence under a green grapevine pergola on left (`801354917`), tall dense neatly trimmed green privet hedge (`801354916`) across center, wooden utility pole + sagging overhead cables, and sandy-peach 2-story+attic gabled house (`801354907`) with 3-pane attic gable window peeking right.",
+    "keyCheckItems": [
+      "Weathered turquoise metal-and-concrete panel fence + grapevine pergola on left",
+      "Tall dense trimmed green privet hedge screening middle lot + wooden utility pole + overhead wires",
+      "Sandy-peach 2-story gabled house (`801354907`) with attic window visible on right"
+    ]
+  },
+  {
+    "id": "SV-62",
+    "zone": "zone5_imereti_bazaar_butano",
+    "label": "West Avaliani (+545m) — Corridor Looking WNW Toward West End Peach Gabled House",
+    "lat": 42.3307244,
+    "lon": 42.5957616,
+    "heading": 292.0,
+    "pitch": 5.0,
+    "fov": 85.0,
+    "panoid": "S8q9yYot7ZwPIFuGYvzgDg",
+    "captureDate": "Jun 2026",
+    "refImage": "/home/antigravity/.gemini/jetski/brain/v1/default/jetski_remote_agents_3p_devbox/e046cd75-ed9c-4d8b-900f-9e76efc05a1e/scratch/sv_catalog/sv_62_avaliani_west_end_corridor_wnw.png",
+    "osmIds": [
+      "way/801354907",
+      "way/801354916",
+      "way/1474672723"
+    ],
+    "description": "June 2026 west terminus corridor shot looking WNW (292°): full unobstructed view of the 2-story+attic sandy-peach gabled house (`801354907`) straight ahead at the bend, tall trimmed green privet hedge lining the left sidewalk, cinder-block/stone wall of `1474672723` lining the right edge, and overhead wires.",
+    "keyCheckItems": [
+      "Full silhouette of 2F+attic sandy-peach gabled house (`801354907`) with 3-pane attic gable window & corner veranda",
+      "Tall green privet hedge on left + weathered cinder-block wall on right framing the narrow asphalt roadway"
+    ]
+  }
+]
