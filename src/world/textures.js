@@ -442,6 +442,13 @@ export function createTskaltuboTextures() {
   const roofAsbestosCorrugated = loadPhoto('/textures/materials/roof_asbestos_real.jpg', { repeatX: 2, repeatY: 2, priority: 2 });
   const roofCopperScallop = loadPhoto('/textures/materials/roof_copper_scallop_real.jpg', { repeatX: 3, repeatY: 2, priority: 1 });
 
+  // Stadium & Cold Lake / Tsivi Tba Surface Materials
+  const stadiumPitchTurf = loadPhoto('/textures/materials/stadium_pitch_turf.jpg', { repeatX: 1, repeatY: 1, priority: 1 });
+  const stadiumTrackRed = loadPhoto('/textures/materials/stadium_track_red.jpg', { repeatX: 1, repeatY: 1, priority: 1 });
+  const lakesideCobble = loadPhoto('/textures/materials/lakeside_cobble.jpg', { repeatX: 1, repeatY: 1, priority: 1 });
+  const woodPierPlanks = loadPhoto('/textures/materials/wood_pier_planks.jpg', { repeatX: 1, repeatY: 1, priority: 1 });
+  const bambooFence = loadPhoto('/textures/materials/bamboo_fence.jpg', { repeatX: 1, repeatY: 1, priority: 1 });
+
   // Derived Linear Grayscale Bump Maps (kept intact for backwards compatibility; streamed last)
   const bump = {
     asphalt: loadPhoto('/textures/materials/asphalt_bump.jpg', { repeatX: 1, repeatY: 1, isColor: false, priority: 3 }),
@@ -465,6 +472,7 @@ export function createTskaltuboTextures() {
     fallbackPixel: NORMAL_FALLBACK,
     priority: 3,
   });
+  const waterNormal = loadPhoto('/textures/materials/water_normal.jpg', { ...normalOpts(), priority: 1 });
   const normals = {
     asphalt: loadPhoto('/textures/materials/asphalt_normal.jpg', normalOpts()),
     sidewalk: loadPhoto('/textures/materials/sidewalk_normal.jpg', normalOpts()),
@@ -476,7 +484,13 @@ export function createTskaltuboTextures() {
     roof: loadPhoto('/textures/materials/roof_normal.jpg', normalOpts(2, 2)),
     stucco: loadPhoto('/textures/materials/stucco_normal.jpg', normalOpts()),
     grass: loadPhoto('/textures/materials/grass_normal.jpg', normalOpts()),
-    water: loadPhoto('/textures/materials/water_normal.jpg', normalOpts()),
+    water: waterNormal,
+    waterNormal,
+    stadiumPitchTurf: loadPhoto('/textures/materials/stadium_pitch_turf_normal.jpg', normalOpts()),
+    stadiumTrackRed: loadPhoto('/textures/materials/stadium_track_red_normal.jpg', normalOpts()),
+    lakesideCobble: loadPhoto('/textures/materials/lakeside_cobble_normal.jpg', normalOpts()),
+    woodPierPlanks: loadPhoto('/textures/materials/wood_pier_planks_normal.jpg', normalOpts()),
+    bambooFence: loadPhoto('/textures/materials/bamboo_fence_normal.jpg', normalOpts()),
   };
 
   // Linear Packed Surface ORM Maps (R=AO, G=Roughness, B=Metalness, NoColorSpace, channel=0)
@@ -500,6 +514,11 @@ export function createTskaltuboTextures() {
     roof: loadPhoto('/textures/materials/roof_orm.jpg', ormOpts(2, 2)),
     stucco: loadPhoto('/textures/materials/stucco_orm.jpg', ormOpts()),
     grass: loadPhoto('/textures/materials/grass_orm.jpg', ormOpts()),
+    stadiumPitchTurf: loadPhoto('/textures/materials/stadium_pitch_turf_orm.jpg', ormOpts()),
+    stadiumTrackRed: loadPhoto('/textures/materials/stadium_track_red_orm.jpg', ormOpts()),
+    lakesideCobble: loadPhoto('/textures/materials/lakeside_cobble_orm.jpg', ormOpts()),
+    woodPierPlanks: loadPhoto('/textures/materials/wood_pier_planks_orm.jpg', ormOpts()),
+    bambooFence: loadPhoto('/textures/materials/bamboo_fence_orm.jpg', ormOpts()),
   };
 
   const materials = {
@@ -522,6 +541,12 @@ export function createTskaltuboTextures() {
     roofCharcoalSeam,
     roofAsbestosCorrugated,
     roofCopperScallop,
+    stadiumPitchTurf,
+    stadiumTrackRed,
+    lakesideCobble,
+    woodPierPlanks,
+    bambooFence,
+    waterNormal,
   };
 
   // =========================================================================
@@ -538,6 +563,15 @@ export function createTskaltuboTextures() {
     hotelModern: ['gen_hotelModern', tiled],
     georgianHouse: ['gen_georgianHouse', tiled],
     georgianStone: ['gen_georgianStone', tiled],
+    // 8 varied authentic Imeretian Georgian context facades
+    georgianHouseCream: ['gen_georgianHouseCream', tiled],
+    georgianHouseOchre: ['gen_georgianHouseOchre', tiled],
+    georgianHousePeach: ['gen_georgianHousePeach', tiled],
+    georgianHouseMint: ['gen_georgianHouseMint', tiled],
+    georgianHouseBalcony: ['gen_georgianHouseBalcony', tiled],
+    georgianBrickStucco: ['gen_georgianBrickStucco', tiled],
+    georgianStoneClean: ['gen_georgianStoneClean', tiled],
+    bazaarShopStall: ['gen_bazaarShopStall', tiled],
   };
 
   const heroFacadeSpecs = {
@@ -602,6 +636,40 @@ export function createTskaltuboTextures() {
     avalianiWestStoneHall: ['avalianiWestStoneHall', single],
     westPeachHouse: ['westPeachHouse', single],
     houseRedTerracotta: ['houseRedTerracotta', single],
+
+    // Akaki Tsereteli & Mertskhali Corridor
+    mertskhaliGlassTower: ['mertskhaliGlassTower', tiled],
+    mertskhaliDailyGround: ['mertskhaliDailyGround', single],
+    mertskhaliNorthStone: ['mertskhaliNorthStone', tiled],
+    tsereteli1WhiteHall: ['tsereteli1WhiteHall', single],
+    chveniQalaqi: ['chveniQalaqi', single],
+    roko2Hardware: ['roko2Hardware', single],
+    creamShoppingGallery: ['creamShoppingGallery', single],
+    apartHotelTskaltubo: ['apartHotelTskaltubo', tiled],
+    lukaMagiguga: ['lukaMagiguga', single],
+    brickNeoclassicalSide: ['brickNeoclassicalSide', tiled],
+
+    // Named P0 Perimeter Landmarks
+    sportsCentreVault: ['sportsCentreVault', tiled],
+    sportsCentreGlass: ['sportsCentreGlass', tiled],
+    hotelArgo: ['hotelArgo', single],
+    tskaltuboPlaza: ['tskaltuboPlaza', tiled],
+    cultureCentre: ['cultureCentre', tiled],
+    churchLimestone: ['churchLimestone', tiled],
+    sanatoriumIveria: ['sanatoriumIveria', tiled],
+    sanatoriumGeolog: ['sanatoriumGeolog', tiled],
+    sanatoriumGelati: ['sanatoriumGelati', tiled],
+    sanatoriumSinatle: ['sanatoriumSinatle', tiled],
+    parkHotelRear: ['parkHotelRear', tiled],
+    baratashviliCivic: ['baratashviliCivic', tiled],
+    cafeRetroNk: ['cafeRetroNk', single],
+
+    // 26 May Stadium & Cold Lake / Tsivi Tba
+    stadiumSwPavilion: ['stadiumSwPavilion', tiled],
+    stadiumWallScallop: ['stadiumWallScallop', tiled],
+    stadiumScoreboard: ['stadiumScoreboard', single],
+    lakesideRestaurant: ['lakesideRestaurant', tiled],
+    chefCafeKiosk: ['chefCafeKiosk', single],
   };
 
   const facades = {};
@@ -718,6 +786,12 @@ export function createTskaltuboTextures() {
     roofCharcoalSeam,
     roofAsbestosCorrugated,
     roofCopperScallop,
+    stadiumPitchTurf,
+    stadiumTrackRed,
+    lakesideCobble,
+    woodPierPlanks,
+    bambooFence,
+    waterNormal,
     materials,
     bump,
     normals,

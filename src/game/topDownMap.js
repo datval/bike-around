@@ -253,19 +253,66 @@ function classifyBuildingCategory(b) {
   const explicit = (b.kind || b.category || b.landmarkType || '').toLowerCase();
   const name = (b.nameEn || b.name || '').toLowerCase();
 
-  if (explicit === 'bathhouse' || explicit.includes('bath') || explicit.includes('spring')) return 'bathhouse';
+  if (
+    explicit === 'bathhouse' ||
+    explicit.includes('bath') ||
+    explicit.includes('spring') ||
+    key.startsWith('bathhouse_') ||
+    fid.startsWith('bathhouse_')
+  ) {
+    return 'bathhouse';
+  }
   if (
     explicit === 'sanatorium' ||
     name.includes('sanatorium') ||
-    ['sanatorium_miner', 'shakhtiori', 'hotel_tbilisi', 'iveria', 'gelati', 'geolog'].includes(key)
+    [
+      'sanatorium_miner',
+      'shakhtiori',
+      'hotel_tbilisi',
+      'iveria',
+      'gelati',
+      'geolog',
+      'sanatorium_sinatle',
+      'sanatorium_imereti',
+    ].includes(key)
   ) {
     return 'sanatorium';
   }
   if (
     explicit === 'hotel' ||
     explicit === 'restaurant' ||
-    ['magnolia', 'park_hotel', 'hotel_prometheus', 'orion_basrelief', 'khinkali_house', 'magniti_hotel', 'nikala_hotel', 'argo'].includes(key) ||
-    ['magnolia', 'park_hotel', 'hotel_prometheus', 'orion_basrelief', 'khinkali_house', 'magniti_hotel', 'nikala_hotel'].includes(fid)
+    [
+      'magnolia',
+      'park_hotel',
+      'hotel_prometheus',
+      'orion_basrelief',
+      'khinkali_house',
+      'magniti_hotel',
+      'nikala_hotel',
+      'argo',
+      'tskaltubo_plaza',
+      'lakeside_restaurant',
+      'chef_cafe_kiosk',
+      'chveni_qalaqi',
+      'cafe_retro_nk',
+      'sami_datvi',
+    ].includes(key) ||
+    [
+      'magnolia',
+      'park_hotel',
+      'hotel_prometheus',
+      'orion_basrelief',
+      'khinkali_house',
+      'magniti_hotel',
+      'nikala_hotel',
+      'hotel_argo',
+      'tskaltubo_plaza',
+      'lakeside_restaurant',
+      'chef_cafe_kiosk',
+      'chveni_qalaqi',
+      'cafe_retro_nk',
+      'sami_datvi',
+    ].includes(fid)
   ) {
     return 'hotel';
   }
@@ -283,10 +330,13 @@ function classifyBuildingCategory(b) {
       'market_sesili',
       'terracotta_fin_hall',
       'old_univermag',
+      'tsereteli_1_retail',
+      'tsereteli_5_block',
     ].includes(key) ||
     name.includes('market') ||
     name.includes('bazaar') ||
-    name.includes('bus station')
+    name.includes('bus station') ||
+    name.includes('mertskhali')
   ) {
     return 'bazaar';
   }
@@ -294,6 +344,8 @@ function classifyBuildingCategory(b) {
   if (
     explicit === 'civic' ||
     explicit === 'museum' ||
+    key.startsWith('stadium_') ||
+    fid.startsWith('stadium_') ||
     ['brutalist_breeze', 'brick_neoclassical', 'public_school_avaliani', 'sports_centre', 'community_centre'].includes(key) ||
     fid === 'brick_neoclassical'
   ) {
@@ -321,13 +373,13 @@ const FEATURED_POI_KINDS = new Set([
 
 function categoryDisplayLabel(cat) {
   switch (cat) {
-    case 'bathhouse': return 'Bathhouse / Fountain';
+    case 'bathhouse': return 'Lake / Bathhouse';
     case 'sanatorium': return 'Sanatorium';
     case 'hotel': return 'Hotel / Dining';
-    case 'bazaar': return 'Market / Shop / Transit';
+    case 'bazaar': return 'Mall / Market / Transit';
     case 'church': return 'Church';
-    case 'civic': return 'Civic / Architecture';
-    case 'park': return 'Square / Gates';
+    case 'civic': return 'Sports / Civic';
+    case 'park': return 'Park / Square';
     case 'poi': return 'Landmark';
     default: return 'Building';
   }
@@ -359,6 +411,8 @@ export class TopDownTskaltuboMap {
 
     // Preprocess geometry for fast rendering & exact hit-testing
     this.areas = this._prepareAreas();
+    this.waterPolys = this._prepareWaterPolys();
+    this.stadiumInfo = this._prepareStadiumInfo();
     this.waterways = this._prepareWaterways();
     this.roads = this._prepareRoads();
     this.buildings = this._prepareBuildings();
@@ -397,8 +451,8 @@ export class TopDownTskaltuboMap {
     // Camera for full-screen map (north-up exact projection)
     this.viewX = (this.bounds.xMin + this.bounds.xMax) * 0.5;
     this.viewZ = (this.bounds.zNorth + this.bounds.zSouth) * 0.5;
-    this.pxPerMeter = 1.15;
-    this.minPxPerMeter = 0.38;
+    this.pxPerMeter = 0.72;
+    this.minPxPerMeter = 0.22;
     this.maxPxPerMeter = 14.0;
 
     // Pointer interaction state
@@ -411,12 +465,15 @@ export class TopDownTskaltuboMap {
     this._activePointers = new Map();
     this._pinchDist = 0;
 
-    // Hover & highlight state
+    // Hover, clickable pin & highlight state
     this.hoveredBuilding = null;
     this.hoveredPoi = null;
     this.hoveredRoad = null;
+    this.hoveredPin = null;
+    this.hoveredWaterPoly = null;
     this.hoveredWorld = null;
     this.highlightedLandmarkId = null;
+    this._renderedPinBoxes = [];
 
     // Slippy tile cache (LRU Map: key -> { img, status: 'loading'|'ok'|'err', z, tx, ty })
     this.tileCache = new Map();
@@ -533,6 +590,104 @@ export class TopDownTskaltuboMap {
     }
     out.sort((a, b) => a.rank - b.rank);
     return out;
+  }
+
+  _prepareWaterPolys() {
+    const raw = this.worldData.waterPolys || [];
+    const out = [];
+    for (let i = 0; i < raw.length; i++) {
+      const wp = raw[i];
+      const pts = this._extractRing2D(wp.pts);
+      if (pts.length < 3) continue;
+      const holes = Array.isArray(wp.holes)
+        ? wp.holes.map((h) => this._extractRing2D(h)).filter((h) => h.length >= 3)
+        : [];
+      const bounds = computeRingBounds(pts);
+      out.push({
+        ...wp,
+        kind: (wp.kind || 'lake').toLowerCase(),
+        pts,
+        holes,
+        bounds,
+        cx: typeof wp.cx === 'number' ? wp.cx : bounds.cx,
+        cz: typeof wp.cz === 'number' ? wp.cz : bounds.cz,
+        nameEn: wp.nameEn || wp.name || 'Water Basin',
+        nameKa: wp.nameKa || '',
+      });
+    }
+    return out;
+  }
+
+  _prepareStadiumInfo() {
+    const st = this.worldData.microFeatures?.stadium26May;
+    if (!st) return null;
+
+    const buildPitchData = (rawPitch) => {
+      if (!rawPitch || !rawPitch.pts) return null;
+      const pts = this._extractRing2D(rawPitch.pts);
+      if (pts.length < 4) return null;
+      const bounds = computeRingBounds(pts);
+      // Determine long axis (u) and short axis (v) from the first 4 rectangle corners
+      const e0x = pts[1][0] - pts[0][0];
+      const e0z = pts[1][1] - pts[0][1];
+      const e1x = pts[2][0] - pts[1][0];
+      const e1z = pts[2][1] - pts[1][1];
+      const len0 = Math.hypot(e0x, e0z) || 1;
+      const len1 = Math.hypot(e1x, e1z) || 1;
+      const isE0Long = len0 >= len1;
+      const ux = isE0Long ? e0x / len0 : e1x / len1;
+      const uz = isE0Long ? e0z / len0 : e1z / len1;
+      const vx = isE0Long ? e1x / len1 : e0x / len0;
+      const vz = isE0Long ? e1z / len1 : e0z / len0;
+      const halfL = (isE0Long ? len0 : len1) * 0.5;
+      const halfW = (isE0Long ? len1 : len0) * 0.5;
+      const cx = (pts[0][0] + pts[1][0] + pts[2][0] + pts[3][0]) * 0.25;
+      const cz = (pts[0][1] + pts[1][1] + pts[2][1] + pts[3][1]) * 0.25;
+      return { pts, bounds, cx, cz, ux, uz, vx, vz, halfL, halfW };
+    };
+
+    const mainPitch = buildPitchData(st.mainPitch);
+    const eastPitch = buildPitchData(st.eastPitch);
+    const trackOuter = st.runningTrack?.pts ? this._extractRing2D(st.runningTrack.pts) : [];
+    const trackInner = st.runningTrack?.innerHolePts
+      ? this._extractRing2D(st.runningTrack.innerHolePts)
+      : mainPitch
+        ? mainPitch.pts
+        : [];
+    const runningTrack =
+      trackOuter.length >= 3
+        ? {
+            pts: trackOuter,
+            holes: trackInner.length >= 3 ? [trackInner] : [],
+            bounds: computeRingBounds(trackOuter),
+          }
+        : null;
+    const perimeterPts = st.perimeterPts ? this._extractRing2D(st.perimeterPts) : [];
+    const grandstands = Array.isArray(st.grandstands)
+      ? st.grandstands
+          .map((g) => {
+            const pts = this._extractRing2D(g.pts);
+            return pts.length >= 3 ? { ...g, pts, bounds: computeRingBounds(pts) } : null;
+          })
+          .filter(Boolean)
+      : [];
+
+    const allPts = [
+      ...(perimeterPts || []),
+      ...(runningTrack?.pts || []),
+      ...(mainPitch?.pts || []),
+      ...(eastPitch?.pts || []),
+    ];
+    const bounds = allPts.length >= 3 ? computeRingBounds(allPts) : null;
+    return {
+      raw: st,
+      bounds,
+      perimeterPts,
+      runningTrack,
+      mainPitch,
+      eastPitch,
+      grandstands,
+    };
   }
 
   _prepareWaterways() {
@@ -682,39 +837,53 @@ export class TopDownTskaltuboMap {
     }
     const mf = this.worldData.microFeatures || {};
 
-    // Curated route order across the verified Street View micro-zone
+    // Curated route order across the full expanded Tskaltubo city map
+    // (Sanatorium Gelati & Butano -> Magnolia -> Mertskhali -> Miner -> 26 May Stadium -> Cold Lake)
     const curatedSpecs = [
       { kind: 'bldg', key: 'magnolia', label: 'Restaurant Magnolia', cat: 'hotel', rank: 1 },
       { kind: 'bldg', key: 'park_hotel', label: 'Park Hotel Tskaltubo', cat: 'hotel', rank: 2 },
       { kind: 'micro', key: 'parkGates', label: 'Central Park Monumental Gates', cat: 'park', rank: 1 },
       { kind: 'micro', key: 'roundabout', label: 'Shota Rustaveli Roundabout', cat: 'park', rank: 1 },
+      { kind: 'bldg', key: 'church_transfiguration', label: 'Transfiguration Church', cat: 'church', rank: 1, teleport: [-149.5, 290.0] },
+      { kind: 'bldg', key: 'old_univermag', label: 'Mertskhali Mall (4 Tsereteli St)', cat: 'bazaar', rank: 1, teleport: [-35.7, 44.6] },
+      { kind: 'bldg', key: 'nikala_hotel', label: 'Mertskhali Tower & Nikala', cat: 'hotel', rank: 1, teleport: [-60.7, -214.3] },
+      { kind: 'micro', key: 'stadium26May', label: '26 May Stadium', cat: 'civic', rank: 1, teleport: [474.3, -134.6] },
+      { kind: 'micro', key: 'coldLake', label: 'Cold Lake (Tsivi Tba)', cat: 'bathhouse', rank: 1, pinPos: [656.0, -172.0], teleport: [624.2, -128.8] },
+      { kind: 'bldg', key: 'lakeside_restaurant', label: 'Restaurant Lakeside', cat: 'hotel', rank: 1, teleport: [727.8, -284.0] },
+      { kind: 'bldg', key: 'sports_centre', label: 'Tskaltubo Sports Centre', cat: 'civic', rank: 1, teleport: [305.8, 129.6] },
+      { kind: 'bldg', key: 'sanatorium_miner', label: 'Sanatorium Miner (Shakhtiori)', cat: 'sanatorium', rank: 1 },
+      { kind: 'bldg', key: 'busstation_butano', label: 'Bus Station LLC "BUTANO"', cat: 'bazaar', rank: 1 },
+      { kind: 'bldg', key: 'tskaltubo_market_hall', label: 'Tskaltubo Market Arched Hall', cat: 'bazaar', rank: 1 },
+      { kind: 'bldg', key: 'hotel_tbilisi', label: 'Hotel Tbilisi', cat: 'sanatorium', rank: 2 },
+      { kind: 'bldg', key: 'iveria', label: 'Sanatorium Iveria', cat: 'sanatorium', rank: 2, teleport: [419.2, -136.7] },
+      { kind: 'bldg', key: 'argo', label: 'Hotel Argo', cat: 'hotel', rank: 2, teleport: [412.1, 214.4] },
+      { kind: 'bldg', key: 'tskaltubo_plaza', label: 'Tskaltubo Plaza Hotel', cat: 'hotel', rank: 2, teleport: [470.5, 156.5] },
+      { kind: 'bldg', key: 'community_centre', label: 'Tskaltubo Culture Centre', cat: 'civic', rank: 2, teleport: [205.1, 294.8] },
       { kind: 'bldg', key: 'brutalist_breeze', label: 'Brutalist Breeze-Block Building', cat: 'civic', rank: 2 },
       { kind: 'bldg', key: 'brick_neoclassical', label: 'Red-Brick & Limestone Neoclassical Row', cat: 'civic', rank: 2 },
       { kind: 'bldg', key: 'orion_basrelief', label: 'Orion Bas-Relief Hall', cat: 'hotel', rank: 2 },
-      { kind: 'bldg', key: 'hotel_prometheus', label: 'Hotel Prometheus', cat: 'hotel', rank: 1 },
-      { kind: 'bldg', key: 'terracotta_fin_hall', label: 'Terracotta-Fin HOTEL Hall', cat: 'bazaar', rank: 1 },
-      { kind: 'bldg', key: 'old_univermag', label: 'Old Univermag', cat: 'bazaar', rank: 2 },
-      { kind: 'bldg', key: 'sanatorium_miner', label: 'Sanatorium Miner (Shakhtiori)', cat: 'sanatorium', rank: 1 },
+      { kind: 'bldg', key: 'hotel_prometheus', label: 'Hotel Prometheus', cat: 'hotel', rank: 2 },
+      { kind: 'bldg', key: 'terracotta_fin_hall', label: 'Terracotta-Fin HOTEL Hall', cat: 'bazaar', rank: 2 },
       { kind: 'micro', key: 'minerFountain', label: 'Miner Basalt Fountain', cat: 'bathhouse', rank: 2 },
-      { kind: 'bldg', key: 'hotel_tbilisi', label: 'Hotel Tbilisi', cat: 'sanatorium', rank: 1 },
       { kind: 'bldg', key: 'khinkali_house', label: 'Khinkali House+ & Dental Clinic', cat: 'hotel', rank: 2 },
       { kind: 'bldg', key: 'central_hotel_migel', label: 'Central Hotel & Cafe Migel', cat: 'hotel', rank: 2 },
       { kind: 'bldg', key: 'nikora', label: 'Nikora Supermarket', cat: 'bazaar', rank: 2 },
       { kind: 'bldg', key: 'silknet_white', label: 'Silknet, Impex & Hotel Imereti', cat: 'bazaar', rank: 2 },
-      { kind: 'bldg', key: 'clean_house', label: 'Clean House & Fast-Food Corner', cat: 'bazaar', rank: 3 },
+      { kind: 'bldg', key: 'clean_house', label: 'Clean House & Cream Gallery', cat: 'bazaar', rank: 3 },
       { kind: 'bldg', key: 'magniti_hotel', label: 'Magniti Market & Hotel Terrace', cat: 'hotel', rank: 2 },
       { kind: 'bldg', key: 'public_school_avaliani', label: 'Public & Art School (Avaliani)', cat: 'civic', rank: 3 },
       { kind: 'bldg', key: 'bank_of_georgia_sesili', label: 'Bank of Georgia & Market "Sesili"', cat: 'bazaar', rank: 2 },
       { kind: 'micro', key: 'imeretiSquare', label: 'Imereti Square', cat: 'park', rank: 2 },
       { kind: 'bldg', key: 'credo_bank_imereti', label: 'Credo Bank (Imereti Sq)', cat: 'bazaar', rank: 3 },
-      { kind: 'bldg', key: 'nikala_hotel', label: 'Nikala Hotel', cat: 'hotel', rank: 3 },
-      { kind: 'bldg', key: 'tskaltubo_market_hall', label: 'Tskaltubo Market Arched Hall', cat: 'bazaar', rank: 1 },
       { kind: 'bldg', key: 'market_plaza_strip', label: 'Market Plaza (Ori Nabiji & PSP)', cat: 'bazaar', rank: 2 },
       { kind: 'bldg', key: 'bazaar_hall_west', label: 'Bazaar 2-Story Gallery West', cat: 'bazaar', rank: 2 },
       { kind: 'bldg', key: 'bazaar_beer_gallery', label: 'Pastry House "Aphrodite" & Beer', cat: 'bazaar', rank: 3 },
       { kind: 'bldg', key: 'bazaar_merlin_salon', label: 'Beauty Salon "Merlin"', cat: 'bazaar', rank: 3 },
       { kind: 'bldg', key: 'bazaar_gifts_magenta', label: 'Bazaar Gifts & Toys', cat: 'bazaar', rank: 3 },
-      { kind: 'bldg', key: 'busstation_butano', label: 'Bus Station LLC "BUTANO"', cat: 'bazaar', rank: 1 },
+      { kind: 'bldg', key: 'geolog', label: 'Sanatorium Geolog', cat: 'sanatorium', rank: 3 },
+      { kind: 'bldg', key: 'gelati', label: 'Sanatorium Gelati', cat: 'sanatorium', rank: 3 },
+      { kind: 'bldg', key: 'sanatorium_sinatle', label: 'Sanatorium Sinatle', cat: 'sanatorium', rank: 3 },
+      { kind: 'bldg', key: 'sanatorium_imereti', label: 'Sanatorium Imereti', cat: 'sanatorium', rank: 3 },
     ];
 
     let orderIdx = 0;
@@ -723,14 +892,16 @@ export class TopDownTskaltuboMap {
         const b = bldgByKey.get(spec.key);
         if (!b) continue;
         seenKeys.add(spec.key);
-        const approach = this._computeSafeApproachForBuilding(b);
+        const approach = spec.teleport
+          ? { x: spec.teleport[0], z: spec.teleport[1] }
+          : this._computeSafeApproachForBuilding(b);
         items.push({
           id: spec.key,
           nameEn: spec.label || b.nameEn,
           nameKa: b.nameKa || '',
           category: spec.cat || b.category,
-          x: b.cx,
-          z: b.cz,
+          x: spec.pinPos ? spec.pinPos[0] : b.cx,
+          z: spec.pinPos ? spec.pinPos[1] : b.cz,
           teleportX: approach.x,
           teleportZ: approach.z,
           groundAvg: b.groundAvg,
@@ -745,26 +916,29 @@ export class TopDownTskaltuboMap {
         if (!feat || typeof feat.x !== 'number' || typeof feat.z !== 'number') continue;
         const id = `micro_${spec.key}`;
         seenKeys.add(id);
-        // Offset slightly outside roundabout island or fountain basin so bike drops onto clear pavement
-        let tx = feat.x;
-        let tz = feat.z;
-        if (spec.key === 'roundabout') {
-          tx = feat.x + (feat.outerRadius || 22) * 0.95;
-          tz = feat.z - 8;
-        } else if (spec.key === 'minerFountain') {
-          tx = feat.x;
-          tz = feat.z + (feat.depthM || 16) * 0.65;
+        let tx = spec.teleport ? spec.teleport[0] : feat.x;
+        let tz = spec.teleport ? spec.teleport[1] : feat.z;
+        if (!spec.teleport) {
+          if (spec.key === 'roundabout') {
+            tx = feat.x + (feat.outerRadius || 22) * 0.95;
+            tz = feat.z - 8;
+          } else if (spec.key === 'minerFountain') {
+            tx = feat.x;
+            tz = feat.z + (feat.depthM || 16) * 0.65;
+          }
         }
+        const px = spec.pinPos ? spec.pinPos[0] : feat.x;
+        const pz = spec.pinPos ? spec.pinPos[1] : feat.z;
         items.push({
           id,
           nameEn: spec.label || feat.nameEn || spec.key,
           nameKa: feat.nameKa || '',
           category: spec.cat || 'park',
-          x: feat.x,
-          z: feat.z,
+          x: px,
+          z: pz,
           teleportX: tx,
           teleportZ: tz,
-          groundAvg: feat.elev ?? this.getRealElevation(feat.x, feat.z),
+          groundAvg: feat.elev ?? this.getRealElevation(px, pz),
           heightM: null,
           roofTopElev: null,
           microFeature: feat,
@@ -772,32 +946,6 @@ export class TopDownTskaltuboMap {
           order: orderIdx++,
         });
       }
-    }
-
-    // Include remaining notable perimeter sanatoriums/church inside the micro-zone bbox (if present)
-    const extraKeys = ['church_transfiguration', 'iveria', 'geolog', 'gelati'];
-    for (const k of extraKeys) {
-      if (seenKeys.has(k)) continue;
-      const b = bldgByKey.get(k);
-      if (!b) continue;
-      seenKeys.add(k);
-      const approach = this._computeSafeApproachForBuilding(b);
-      items.push({
-        id: k,
-        nameEn: b.nameEn,
-        nameKa: b.nameKa || '',
-        category: b.category,
-        x: b.cx,
-        z: b.cz,
-        teleportX: approach.x,
-        teleportZ: approach.z,
-        groundAvg: b.groundAvg,
-        heightM: b.heightM,
-        roofTopElev: b.roofTopElev,
-        building: b,
-        rank: 4,
-        order: orderIdx++,
-      });
     }
 
     return items;
@@ -880,9 +1028,9 @@ export class TopDownTskaltuboMap {
     this.minElev = minE;
     this.maxElev = Math.max(minE + 1, maxE);
 
-    // 1. Pre-render smooth shaded relief offscreen canvas covering DEM bounds
-    const W = 256;
-    const H = 256;
+    // 1. Pre-render smooth shaded relief offscreen canvas covering expanded DEM bounds (16:9-ish aspect)
+    const W = 384;
+    const H = 224;
     const off = document.createElement('canvas');
     off.width = W;
     off.height = H;
@@ -929,8 +1077,8 @@ export class TopDownTskaltuboMap {
     this.elevCanvas = off;
 
     // 2. Extract crisp Marching-Squares vector contour segments every 5m ASL
-    const cols = 76;
-    const rows = 76;
+    const cols = 104;
+    const rows = 64;
     const vals = new Float32Array((cols + 1) * (rows + 1));
     for (let r = 0; r <= rows; r++) {
       const wz = dem.zNorth + (r / rows) * spanZ;
@@ -1126,16 +1274,16 @@ export class TopDownTskaltuboMap {
         <aside class="tdm-sidebar">
           <div class="tdm-sidebar-head">
             <div class="tdm-sidebar-title-row">
-              <span class="tdm-sidebar-title">Micro-Zone Landmarks</span>
+              <span class="tdm-sidebar-title">Tskaltubo Landmarks</span>
               <span class="tdm-sidebar-count">0 places</span>
             </div>
-            <input type="search" class="tdm-search-input" placeholder="Search Magnolia, Miner, Avaliani, Market…" />
+            <input type="search" class="tdm-search-input" placeholder="Search Mertskhali, Stadium, Cold Lake, Magnolia…" />
             <div class="tdm-filter-pills">
               <button type="button" class="tdm-pill active" data-cat="all">All</button>
               <button type="button" class="tdm-pill" data-cat="sanatorium">Sanatoriums</button>
               <button type="button" class="tdm-pill" data-cat="hotel">Hotels &amp; Dining</button>
-              <button type="button" class="tdm-pill" data-cat="bazaar">Bazaar &amp; Shops</button>
-              <button type="button" class="tdm-pill" data-cat="park">Plazas &amp; Civic</button>
+              <button type="button" class="tdm-pill" data-cat="bazaar">Malls &amp; Bazaar</button>
+              <button type="button" class="tdm-pill" data-cat="park">Lake, Stadium &amp; Civic</button>
             </div>
           </div>
           <div class="tdm-landmark-list"></div>
@@ -1149,7 +1297,7 @@ export class TopDownTskaltuboMap {
           </button>
 
           <div class="tdm-stage-hint">
-            Drag to pan · Scroll to zoom · Hover to inspect altitude &amp; height · Click anywhere to teleport
+            Drag to pan · Scroll to zoom · Click any pin or street to fast-travel · Hover to inspect altitude &amp; height
           </div>
 
           <div class="tdm-bottom-left">
@@ -1487,6 +1635,10 @@ export class TopDownTskaltuboMap {
     this.fullRoot.classList.remove('tdm-hidden');
     this.miniWrap.classList.add('tdm-hidden');
     this._resizeFullCanvas();
+    if (!this._hasFittedOnce) {
+      this._hasFittedOnce = true;
+      this._fitCoreBounds();
+    }
     this._renderSidebarList();
     this._scheduleFullRender();
     if (this.onOpen) this.onOpen();
@@ -1607,41 +1759,23 @@ export class TopDownTskaltuboMap {
   _fitCoreBounds() {
     const w = Math.max(320, this.fullStage.clientWidth || window.innerWidth - 304);
     const h = Math.max(320, this.fullStage.clientHeight || window.innerHeight - 60);
-    // Focus tightly around the curated hero corridor (Magnolia -> Miner -> Avaliani -> Market/Butano)
-    let minX = this.bounds.xMin;
-    let maxX = this.bounds.xMax;
-    let minZ = this.bounds.zNorth;
-    let maxZ = this.bounds.zSouth;
-    const heroItems = this.landmarksList.filter((i) => i.rank <= 3);
-    if (heroItems.length >= 6) {
-      minX = Infinity;
-      maxX = -Infinity;
-      minZ = Infinity;
-      maxZ = -Infinity;
-      for (const it of heroItems) {
-        if (it.x < minX) minX = it.x;
-        if (it.x > maxX) maxX = it.x;
-        if (it.z < minZ) minZ = it.z;
-        if (it.z > maxZ) maxZ = it.z;
-      }
-      const padM = 58;
-      minX = Math.max(this.bounds.xMin, minX - padM);
-      maxX = Math.min(this.bounds.xMax, maxX + padM);
-      minZ = Math.max(this.bounds.zNorth, minZ - padM);
-      maxZ = Math.min(this.bounds.zSouth, maxZ + padM);
-    }
+    // Fit the full expanded city bounds cleanly (Sanatorium Gelati & Butano -> 26 May Stadium & Cold Lake)
+    const minX = this.bounds.xMin;
+    const maxX = this.bounds.xMax;
+    const minZ = this.bounds.zNorth;
+    const maxZ = this.bounds.zSouth;
     const spanX = Math.max(220, maxX - minX);
     const spanZ = Math.max(220, maxZ - minZ);
     this.viewX = (minX + maxX) * 0.5;
     this.viewZ = (minZ + maxZ) * 0.5;
     this.pxPerMeter = Math.max(
       this.minPxPerMeter,
-      Math.min(this.maxPxPerMeter, Math.min((w * 0.9) / spanX, (h * 0.88) / spanZ))
+      Math.min(this.maxPxPerMeter, Math.min((w * 0.92) / spanX, (h * 0.88) / spanZ))
     );
   }
 
   _clampView() {
-    const pad = 240;
+    const pad = 280;
     this.viewX = Math.max(this.bounds.xMin - pad, Math.min(this.bounds.xMax + pad, this.viewX));
     this.viewZ = Math.max(this.bounds.zNorth - pad, Math.min(this.bounds.zSouth + pad, this.viewZ));
   }
@@ -1681,6 +1815,30 @@ export class TopDownTskaltuboMap {
   /* ========================================================================
      Hit Testing, Precision Inspector & Click-to-Teleport
      ======================================================================== */
+
+  _hitTestRenderedPin(sx, sy) {
+    // Check clickable fast-travel pin pills and anchor dots in reverse draw order (topmost first)
+    for (let i = this._renderedPinBoxes.length - 1; i >= 0; i--) {
+      const box = this._renderedPinBoxes[i];
+      if (
+        (sx >= box.x && sx <= box.x + box.w && sy >= box.y && sy <= box.y + box.h) ||
+        Math.hypot(sx - box.ax, sy - box.ay) <= 10
+      ) {
+        return box.lm;
+      }
+    }
+    return null;
+  }
+
+  _hitTestWaterPoly(wx, wz) {
+    for (let i = 0; i < this.waterPolys.length; i++) {
+      const wp = this.waterPolys[i];
+      const bb = wp.bounds;
+      if (wx < bb.minX || wx > bb.maxX || wz < bb.minZ || wz > bb.maxZ) continue;
+      if (pointInPolygonWithHoles(wx, wz, wp.pts, wp.holes)) return wp;
+    }
+    return null;
+  }
 
   _hitTestBuilding(wx, wz) {
     // Check landmarks first so important overlapping structures resolve cleanly
@@ -1749,17 +1907,26 @@ export class TopDownTskaltuboMap {
     this.cursorAltEl.textContent = `${groundElev.toFixed(1)} m ASL`;
     this.cursorXzEl.textContent = `X ${wx >= 0 ? '+' : ''}${wx.toFixed(1)}m · Z ${wz >= 0 ? '+' : ''}${wz.toFixed(1)}m`;
 
+    const prevPin = this.hoveredPin;
     const prevB = this.hoveredBuilding;
     const prevP = this.hoveredPoi;
-    const b = this._hitTestBuilding(wx, wz);
-    const p = b ? null : this._hitTestPoi(wx, wz);
-    const r = !b && !p ? this._hitTestRoad(wx, wz) : null;
+    const prevWp = this.hoveredWaterPoly;
 
+    const pin = this._hitTestRenderedPin(sx, sy);
+    const b = pin ? null : this._hitTestBuilding(wx, wz);
+    const p = pin || b ? null : this._hitTestPoi(wx, wz);
+    const wp = pin || b || p ? null : this._hitTestWaterPoly(wx, wz);
+    const r = !pin && !b && !p && !wp ? this._hitTestRoad(wx, wz) : null;
+
+    this.hoveredPin = pin;
     this.hoveredBuilding = b;
     this.hoveredPoi = p;
+    this.hoveredWaterPoly = wp;
     this.hoveredRoad = r;
 
-    if (b !== prevB || p !== prevP) {
+    this.fullCanvas.style.cursor = pin ? 'pointer' : '';
+
+    if (pin !== prevPin || b !== prevB || p !== prevP || wp !== prevWp) {
       this._scheduleFullRender();
     }
 
@@ -1769,7 +1936,36 @@ export class TopDownTskaltuboMap {
     }
 
     // Build crisp Precision Inspector tooltip
-    if (b) {
+    if (pin) {
+      const pinGeo = this.worldToLatLon(pin.teleportX, pin.teleportZ);
+      const kaHtml = pin.nameKa ? `<div class="tdm-insp-ka">${escapeHtml(pin.nameKa)}</div>` : '';
+      const hRow = pin.heightM
+        ? `<div class="tdm-insp-cell"><span class="tdm-insp-lbl">Height</span><span class="tdm-insp-val">${pin.heightM.toFixed(1)} m</span></div>`
+        : '';
+      this.inspectorEl.innerHTML = `
+        <div class="tdm-insp-head">
+          <div>
+            <div class="tdm-insp-name">${escapeHtml(pin.nameEn)}</div>
+            ${kaHtml}
+          </div>
+          <span class="tdm-insp-badge">${escapeHtml(categoryDisplayLabel(pin.category))}</span>
+        </div>
+        <div class="tdm-insp-grid">
+          <div class="tdm-insp-cell wide">
+            <span class="tdm-insp-lbl">Fast-Travel Arrival GPS</span>
+            <span class="tdm-insp-val mineral">${formatLatLon(pinGeo.lat, pinGeo.lon, 5)}</span>
+          </div>
+          <div class="tdm-insp-cell${pin.heightM ? '' : ' wide'}">
+            <span class="tdm-insp-lbl">Elevation</span>
+            <span class="tdm-insp-val gold">${pin.groundAvg.toFixed(1)} m ASL</span>
+          </div>
+          ${hRow}
+        </div>
+        <div class="tdm-insp-foot">Click pin to fast-travel onto road / promenade</div>
+      `;
+      this._positionInspector(sx, sy);
+      this.inspectorEl.classList.remove('tdm-hidden');
+    } else if (b) {
       const title = b.nameEn || `Tskaltubo ${categoryDisplayLabel(b.category)}`;
       const kaHtml = b.nameKa ? `<div class="tdm-insp-ka">${escapeHtml(b.nameKa)}</div>` : '';
       const levelsText = b.levels ? ` · ${b.levels} fl` : '';
@@ -1836,6 +2032,36 @@ export class TopDownTskaltuboMap {
       `;
       this._positionInspector(sx, sy);
       this.inspectorEl.classList.remove('tdm-hidden');
+    } else if (wp) {
+      const kaHtml = wp.nameKa ? `<div class="tdm-insp-ka">${escapeHtml(wp.nameKa)}</div>` : '';
+      const areaText = wp.areaM2 ? `${Math.round(wp.areaM2).toLocaleString()} m²` : 'Natural water';
+      const waterElev = typeof wp.waterElevM === 'number' ? wp.waterElevM : groundElev;
+      this.inspectorEl.innerHTML = `
+        <div class="tdm-insp-head">
+          <div>
+            <div class="tdm-insp-name">${escapeHtml(wp.nameEn)}</div>
+            ${kaHtml}
+          </div>
+          <span class="tdm-insp-badge">${escapeHtml(wp.kind === 'lake' ? 'Lake' : 'Pond')}</span>
+        </div>
+        <div class="tdm-insp-grid">
+          <div class="tdm-insp-cell wide">
+            <span class="tdm-insp-lbl">GPS Coordinates</span>
+            <span class="tdm-insp-val mineral">${formatLatLon(lat, lon, 5)}</span>
+          </div>
+          <div class="tdm-insp-cell">
+            <span class="tdm-insp-lbl">Water Surface</span>
+            <span class="tdm-insp-val gold">${waterElev.toFixed(1)} m ASL</span>
+          </div>
+          <div class="tdm-insp-cell">
+            <span class="tdm-insp-lbl">Surface Area</span>
+            <span class="tdm-insp-val">${areaText}</span>
+          </div>
+        </div>
+        <div class="tdm-insp-foot">Click to fast-travel to lakeside promenade</div>
+      `;
+      this._positionInspector(sx, sy);
+      this.inspectorEl.classList.remove('tdm-hidden');
     } else if (r) {
       const kaHtml = r.nameKa ? `<div class="tdm-insp-ka">${escapeHtml(r.nameKa)}</div>` : '';
       const badge = r.bridge
@@ -1893,16 +2119,55 @@ export class TopDownTskaltuboMap {
   }
 
   _handleMapClickTeleport(sx, sy) {
+    // 1. Clicking any rendered fast-travel landmark pin teleports directly to its exact drivable road/promenade!
+    const clickedPin = this._hitTestRenderedPin(sx, sy);
+    if (clickedPin) {
+      this.close();
+      if (this.onTeleport) {
+        this.onTeleport(clickedPin.teleportX, clickedPin.teleportZ);
+      }
+      return;
+    }
+
     const { x: wx, z: wz } = this._screenToWorldFull(sx, sy);
     let tx = wx;
     let tz = wz;
 
-    // If user clicked directly inside a building footprint, drop them cleanly at its front entrance!
-    const b = this._hitTestBuilding(wx, wz);
-    if (b) {
-      const safe = this._computeSafeApproachForBuilding(b);
-      tx = safe.x;
-      tz = safe.z;
+    // 2. If user clicked directly inside Cold Lake or a pond, snap safely to the nearest dry lakeside promenade!
+    const wp = this._hitTestWaterPoly(wx, wz);
+    if (wp) {
+      if (wp.kind === 'lake') {
+        const drySpots = [
+          [624.2, -128.8], // Cold Lake SW Lakeside Park promenade
+          [727.8, -284.0], // Restaurant Lakeside cobblestone terrace
+          [842.5, -226.4], // Eastern footbridge south approach
+        ];
+        let bestSpot = drySpots[0];
+        let bestD = Infinity;
+        for (const sp of drySpots) {
+          const d = Math.hypot(wx - sp[0], wz - sp[1]);
+          if (d < bestD) { bestD = d; bestSpot = sp; }
+        }
+        tx = bestSpot[0];
+        tz = bestSpot[1];
+      } else {
+        tx = wp.bounds.minX - 6;
+        tz = wp.cz;
+      }
+    } else {
+      // 3. If user clicked directly inside a building footprint, drop them cleanly at its front entrance!
+      const b = this._hitTestBuilding(wx, wz);
+      if (b) {
+        const matchedPin = this.landmarksList.find((it) => it.building === b);
+        if (matchedPin) {
+          tx = matchedPin.teleportX;
+          tz = matchedPin.teleportZ;
+        } else {
+          const safe = this._computeSafeApproachForBuilding(b);
+          tx = safe.x;
+          tz = safe.z;
+        }
+      }
     }
 
     // Clamp to reasonable playable core margin
@@ -2273,6 +2538,160 @@ export class TopDownTskaltuboMap {
       }
     }
 
+    // 3b. Verified world.waterPolys (Cold Lake in vibrant turquoise-blue + Central Park Ponds)
+    for (let i = 0; i < this.waterPolys.length; i++) {
+      const wp = this.waterPolys[i];
+      const bb = wp.bounds;
+      if (bb.maxX < visMinX || bb.minX > visMaxX || bb.maxZ < visMinZ || bb.minZ > visMaxZ) {
+        continue;
+      }
+      const isHoveredWp = !isMinimap && this.hoveredWaterPoly === wp;
+      ctx.beginPath();
+      this._traceRing(ctx, wp.pts);
+      for (let h = 0; h < wp.holes.length; h++) {
+        this._traceRing(ctx, wp.holes[h]);
+      }
+      if (overlayMode) {
+        ctx.fillStyle = isHoveredWp
+          ? 'rgba(56, 214, 240, 0.56)'
+          : wp.kind === 'lake'
+            ? 'rgba(30, 186, 218, 0.44)'
+            : 'rgba(54, 206, 224, 0.42)';
+        ctx.strokeStyle = isHoveredWp ? '#c8fbff' : '#82f0ff';
+        ctx.lineWidth = (isHoveredWp ? 2.0 : 1.35) * invScale;
+      } else {
+        ctx.fillStyle = isHoveredWp
+          ? '#2dc0de'
+          : wp.kind === 'lake'
+            ? '#1ea4c2'
+            : '#32b6cc';
+        ctx.strokeStyle = isHoveredWp ? '#d4fcff' : '#7ef0ff';
+        ctx.lineWidth = (wp.kind === 'lake' ? 1.55 : 1.15) * invScale;
+      }
+      ctx.fill('evenodd');
+      ctx.stroke();
+    }
+
+    // Cold Lake NE swimming pools (sparkling cyan-turquoise)
+    const clPools = this.worldData.microFeatures?.coldLake?.pools;
+    if (Array.isArray(clPools) && clPools.length > 0) {
+      for (let i = 0; i < clPools.length; i++) {
+        const poolRing = this._extractRing2D(clPools[i].pts);
+        if (poolRing.length < 3) continue;
+        ctx.beginPath();
+        this._traceRing(ctx, poolRing);
+        ctx.fillStyle = overlayMode ? 'rgba(66, 226, 246, 0.52)' : '#3cd4eb';
+        ctx.strokeStyle = '#c8faff';
+        ctx.lineWidth = 1.1 * invScale;
+        ctx.fill();
+        ctx.stroke();
+      }
+    }
+
+    // 3c. 26 May Stadium Complex (brick-red oval running track, lush green FIFA main pitch + markings, SE training pitch)
+    if (this.stadiumInfo && this.stadiumInfo.bounds) {
+      const sb = this.stadiumInfo.bounds;
+      if (!(sb.maxX < visMinX || sb.minX > visMaxX || sb.maxZ < visMinZ || sb.minZ > visMaxZ)) {
+        const st = this.stadiumInfo;
+
+        const drawFootballMarkings = (pitch, fullDetail) => {
+          const pt = (u, v) => [
+            pitch.cx + pitch.ux * u + pitch.vx * v,
+            pitch.cz + pitch.uz * u + pitch.vz * v,
+          ];
+          const L = pitch.halfL * 0.965;
+          const W = pitch.halfW * 0.965;
+
+          ctx.strokeStyle = overlayMode ? 'rgba(255, 255, 255, 0.85)' : 'rgba(246, 252, 246, 0.92)';
+          ctx.lineWidth = Math.max(0.45, 0.9 * invScale);
+
+          // Outer touchlines
+          const c0 = pt(-L, -W);
+          const c1 = pt(L, -W);
+          const c2 = pt(L, W);
+          const c3 = pt(-L, W);
+          ctx.beginPath();
+          ctx.moveTo(c0[0], c0[1]);
+          ctx.lineTo(c1[0], c1[1]);
+          ctx.lineTo(c2[0], c2[1]);
+          ctx.lineTo(c3[0], c3[1]);
+          ctx.closePath();
+          // Halfway line
+          const h0 = pt(0, -W);
+          const h1 = pt(0, W);
+          ctx.moveTo(h0[0], h0[1]);
+          ctx.lineTo(h1[0], h1[1]);
+          ctx.stroke();
+
+          // Center circle
+          ctx.beginPath();
+          ctx.arc(pitch.cx, pitch.cz, Math.min(9.15, W * 0.27), 0, Math.PI * 2);
+          ctx.stroke();
+
+          if (fullDetail) {
+            // 18-yard penalty boxes & 6-yard goal boxes at both ends
+            const penD = Math.min(16.5, L * 0.31);
+            const penW = Math.min(20.16, W * 0.56);
+            const goalD = Math.min(5.5, L * 0.11);
+            const goalW = Math.min(9.16, W * 0.26);
+            ctx.beginPath();
+            for (const sgn of [-1, 1]) {
+              const eX = sgn * L;
+              const pX = sgn * (L - penD);
+              const gX = sgn * (L - goalD);
+              const p0 = pt(eX, -penW), p1 = pt(pX, -penW), p2 = pt(pX, penW), p3 = pt(eX, penW);
+              ctx.moveTo(p0[0], p0[1]); ctx.lineTo(p1[0], p1[1]); ctx.lineTo(p2[0], p2[1]); ctx.lineTo(p3[0], p3[1]);
+              const g0 = pt(eX, -goalW), g1 = pt(gX, -goalW), g2 = pt(gX, goalW), g3 = pt(eX, goalW);
+              ctx.moveTo(g0[0], g0[1]); ctx.lineTo(g1[0], g1[1]); ctx.lineTo(g2[0], g2[1]); ctx.lineTo(g3[0], g3[1]);
+            }
+            ctx.stroke();
+          }
+        };
+
+        // Brick-red oval athletic running track (with central pitch cut cleanly via evenodd!)
+        if (st.runningTrack) {
+          ctx.beginPath();
+          this._traceRing(ctx, st.runningTrack.pts);
+          for (let h = 0; h < st.runningTrack.holes.length; h++) {
+            this._traceRing(ctx, st.runningTrack.holes[h]);
+          }
+          ctx.fillStyle = overlayMode ? 'rgba(196, 78, 58, 0.56)' : '#bc4c3b';
+          ctx.strokeStyle = overlayMode ? '#ffc2b4' : '#e6a596';
+          ctx.lineWidth = 1.2 * invScale;
+          ctx.fill('evenodd');
+          ctx.stroke();
+        }
+
+        // Main FIFA football pitch (vibrant emerald turf + crisp white markings)
+        if (st.mainPitch) {
+          ctx.beginPath();
+          this._traceRing(ctx, st.mainPitch.pts);
+          ctx.fillStyle = overlayMode ? 'rgba(54, 162, 82, 0.48)' : '#38984e';
+          ctx.strokeStyle = '#6ec8ea'; // subtle sky-blue inner apron edge
+          ctx.lineWidth = 1.4 * invScale;
+          ctx.fill();
+          ctx.stroke();
+          if (pxPerMeter >= 0.42 || !isMinimap) {
+            drawFootballMarkings(st.mainPitch, true);
+          }
+        }
+
+        // SE artificial-turf training pitch (crisp green + white markings)
+        if (st.eastPitch) {
+          ctx.beginPath();
+          this._traceRing(ctx, st.eastPitch.pts);
+          ctx.fillStyle = overlayMode ? 'rgba(64, 174, 90, 0.44)' : '#3fa357';
+          ctx.strokeStyle = 'rgba(220, 248, 224, 0.65)';
+          ctx.lineWidth = 1.0 * invScale;
+          ctx.fill();
+          ctx.stroke();
+          if (pxPerMeter >= 0.48 || !isMinimap) {
+            drawFootballMarkings(st.eastPitch, false);
+          }
+        }
+      }
+    }
+
     // 4. Waterways (Tskaltubostskali stream/canal; underground culverts dashed)
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
@@ -2378,6 +2797,8 @@ export class TopDownTskaltuboMap {
         !isMinimap &&
         this.highlightedLandmarkId &&
         (b.landmarkKey === this.highlightedLandmarkId || `bldg_${b._idx}` === this.highlightedLandmarkId);
+      const isGrandstand =
+        b.landmarkKey === 'stadium_north_grandstand' || b.landmarkKey === 'stadium_west_grandstand';
 
       ctx.beginPath();
       this._traceRing(ctx, b.pts);
@@ -2391,7 +2812,10 @@ export class TopDownTskaltuboMap {
         ctx.lineWidth = 2.2 * invScale;
       } else if (overlayMode) {
         // High-precision crisp outline over OSM/Satellite so user can verify 100% alignment
-        if (b.category === 'bathhouse' || b.category === 'bazaar') {
+        if (isGrandstand) {
+          ctx.fillStyle = 'rgba(216, 86, 68, 0.48)';
+          ctx.strokeStyle = '#ffd1c7';
+        } else if (b.category === 'bathhouse' || b.category === 'bazaar') {
           ctx.fillStyle = 'rgba(108, 197, 184, 0.34)';
           ctx.strokeStyle = '#7bf5e4';
         } else if (b.category === 'sanatorium') {
@@ -2409,7 +2833,10 @@ export class TopDownTskaltuboMap {
         }
         ctx.lineWidth = (b.isLandmark ? 1.6 : 1.05) * invScale;
       } else {
-        if (b.category === 'bathhouse') {
+        if (isGrandstand) {
+          ctx.fillStyle = '#cf5643';
+          ctx.strokeStyle = '#ffd6cb';
+        } else if (b.category === 'bathhouse') {
           ctx.fillStyle = '#58bfb2';
           ctx.strokeStyle = '#b4f3ea';
         } else if (b.category === 'bazaar') {
@@ -2729,7 +3156,14 @@ export class TopDownTskaltuboMap {
   }
 
   _drawFullScreenLabels(ctx, width, height, ppm) {
-    const placedBoxes = [];
+    // Pre-seed placedBoxes with fixed HUD overlay zones so map labels NEVER overlap the elevation legend, GPS bar, zoom buttons, or stage hint!
+    const placedBoxes = [
+      { x: 0, y: Math.max(0, height - 96), w: Math.min(width * 0.64, 380), h: 96 },             // Bottom-left elevation ramp + GPS bar
+      { x: Math.max(0, width - 196), y: Math.max(0, height - 138), w: 196, h: 138 },           // Bottom-right zoom & scale controls
+      { x: 0, y: 0, w: 132, h: 48 },                                                           // Top-left sidebar toggle
+      { x: Math.max(128, width * 0.5 - 265), y: 0, w: Math.min(width - 136, 530), h: 42 },     // Top-center stage hint bar
+    ];
+    this._renderedPinBoxes = [];
     const collides = (x, y, w, h) => {
       for (let i = 0; i < placedBoxes.length; i++) {
         const b = placedBoxes[i];
@@ -2738,14 +3172,17 @@ export class TopDownTskaltuboMap {
       return false;
     };
 
-    // Highlighted landmark first, then all landmarks sorted by prominence
+    // Highlighted or hovered pin first, then all landmarks sorted by prominence & route order
     ctx.font = '600 11px "Plus Jakarta Sans", "Noto Sans Georgian", system-ui, sans-serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
 
-    const ordered = this.landmarksList.slice().sort((a, b) => (a.rank ?? 5) - (b.rank ?? 5));
-    if (this.highlightedLandmarkId) {
-      const idx = ordered.findIndex((l) => l.id === this.highlightedLandmarkId);
+    const ordered = this.landmarksList
+      .slice()
+      .sort((a, b) => (a.rank ?? 5) - (b.rank ?? 5) || (a.order ?? 0) - (b.order ?? 0));
+    const priorityId = this.hoveredPin?.id || this.highlightedLandmarkId;
+    if (priorityId) {
+      const idx = ordered.findIndex((l) => l.id === priorityId);
       if (idx > 0) {
         const [item] = ordered.splice(idx, 1);
         ordered.unshift(item);
@@ -2755,57 +3192,111 @@ export class TopDownTskaltuboMap {
     for (let i = 0; i < ordered.length; i++) {
       const lm = ordered[i];
       const sp = this._worldToScreenFull(lm.x, lm.z);
-      if (sp.x < 40 || sp.x > width - 40 || sp.y < 30 || sp.y > height - 40) continue;
+      if (sp.x < 36 || sp.x > width - 36 || sp.y < 26 || sp.y > height - 34) continue;
 
-      const isHi = lm.id === this.highlightedLandmarkId;
-      const altTag = ppm >= 1.15 ? ` · ${Math.round(lm.groundAvg)}m` : '';
+      const isHi = lm.id === this.highlightedLandmarkId || lm === this.hoveredPin;
+      const altTag = ppm >= 1.25 ? ` · ${Math.round(lm.groundAvg)}m` : '';
       const text = `${lm.nameEn}${altTag}`;
-      const tw = ctx.measureText(text).width + 14;
+      const tw = ctx.measureText(text).width + 16;
       const th = 20;
-      const bx = sp.x - tw * 0.5;
-      const by = sp.y - th - 7;
 
-      if (!isHi && collides(bx - 4, by - 3, tw + 8, th + 6)) continue;
-      placedBoxes.push({ x: bx - 4, y: by - 3, w: tw + 8, h: th + 6 });
+      // Try up to 6 non-overlapping label anchor slots for rank 1 landmarks (preferring above & flanks over bottom HUD edge!)
+      const candidateOffsets =
+        lm.rank === 1 || isHi
+          ? [
+              [sp.x - tw * 0.5, sp.y - th - 8],
+              [sp.x + 10, sp.y - th * 0.5],
+              [sp.x - tw - 10, sp.y - th * 0.5],
+              [sp.x + 8, sp.y - th - 7],
+              [sp.x - tw - 8, sp.y - th - 7],
+              [sp.x - tw * 0.5, sp.y + 9],
+            ]
+          : [
+              [sp.x - tw * 0.5, sp.y - th - 8],
+              [sp.x + 10, sp.y - th * 0.5],
+            ];
 
-      // Anchor dot
-      ctx.beginPath();
-      ctx.arc(sp.x, sp.y, isHi ? 5.5 : 3.5, 0, Math.PI * 2);
-      ctx.fillStyle =
+      let chosen = null;
+      for (let c = 0; c < candidateOffsets.length; c++) {
+        const [cx, cy] = candidateOffsets[c];
+        if (cx < 8 || cx + tw > width - 8 || cy < 8 || cy + th > height - 8) continue;
+        if (!collides(cx - 3, cy - 2, tw + 6, th + 4)) {
+          chosen = [cx, cy];
+          break;
+        }
+      }
+      if (!chosen && isHi) {
+        const [cx, cy] = candidateOffsets[0];
+        chosen = [
+          Math.max(8, Math.min(width - tw - 8, cx)),
+          Math.max(8, Math.min(height - th - 8, cy)),
+        ];
+      }
+      if (!chosen) continue;
+
+      const [bx, by] = chosen;
+      placedBoxes.push({ x: bx - 3, y: by - 2, w: tw + 6, h: th + 4 });
+      this._renderedPinBoxes.push({ lm, x: bx, y: by, w: tw, h: th, ax: sp.x, ay: sp.y });
+
+      const pinColor =
         isHi
           ? '#a8fff2'
-          : lm.category === 'bathhouse' || lm.category === 'bazaar'
-            ? '#6cc5b8'
-            : lm.category === 'sanatorium'
-              ? '#dfab59'
-              : lm.category === 'hotel'
-                ? '#e0896a'
-                : '#e6dfd0';
+          : lm.category === 'bathhouse'
+            ? '#52e0f5'
+            : lm.category === 'bazaar'
+              ? '#6cc5b8'
+              : lm.category === 'sanatorium'
+                ? '#dfab59'
+                : lm.category === 'hotel'
+                  ? '#e0896a'
+                  : lm.category === 'church'
+                    ? '#f5e19d'
+                    : lm.category === 'civic'
+                      ? '#99c4d8'
+                      : '#e6dfd0';
+
+      // Soft halo ring for clickable rank 1 & hovered fast-travel pins
+      if (isHi || lm.rank === 1) {
+        ctx.beginPath();
+        ctx.arc(sp.x, sp.y, isHi ? 8.5 : 6.2, 0, Math.PI * 2);
+        ctx.fillStyle = isHi ? 'rgba(168, 255, 242, 0.28)' : 'rgba(244, 238, 225, 0.16)';
+        ctx.fill();
+      }
+
+      // Anchor pin dot
+      ctx.beginPath();
+      ctx.arc(sp.x, sp.y, isHi ? 5.5 : lm.rank === 1 ? 4.2 : 3.4, 0, Math.PI * 2);
+      ctx.fillStyle = pinColor;
       ctx.fill();
-      ctx.lineWidth = 1.5;
+      ctx.lineWidth = 1.6;
       ctx.strokeStyle = '#0d1511';
       ctx.stroke();
 
-      // Pill backdrop
+      // Clickable pill backdrop
       ctx.beginPath();
       ctx.roundRect(bx, by, tw, th, 6);
-      ctx.fillStyle = isHi ? 'rgba(20, 48, 42, 0.96)' : 'rgba(13, 21, 17, 0.86)';
+      ctx.fillStyle = isHi ? 'rgba(20, 56, 48, 0.96)' : 'rgba(13, 21, 17, 0.88)';
       ctx.fill();
-      ctx.lineWidth = isHi ? 1.5 : 1;
-      ctx.strokeStyle =
-        isHi
-          ? '#6cc5b8'
-          : lm.category === 'bathhouse' || lm.category === 'bazaar'
-            ? 'rgba(108, 197, 184, 0.55)'
+      ctx.lineWidth = isHi ? 1.6 : 1;
+      ctx.strokeStyle = isHi
+        ? '#8ff7e8'
+        : lm.category === 'bathhouse'
+          ? 'rgba(82, 224, 245, 0.65)'
+          : lm.category === 'bazaar'
+            ? 'rgba(108, 197, 184, 0.58)'
             : lm.category === 'sanatorium'
-              ? 'rgba(223, 171, 89, 0.55)'
+              ? 'rgba(223, 171, 89, 0.58)'
               : lm.category === 'hotel'
-                ? 'rgba(208, 111, 78, 0.55)'
-                : 'rgba(235, 224, 200, 0.25)';
+                ? 'rgba(208, 111, 78, 0.58)'
+                : lm.category === 'church'
+                  ? 'rgba(245, 225, 157, 0.62)'
+                  : lm.category === 'civic'
+                    ? 'rgba(153, 196, 216, 0.58)'
+                    : 'rgba(235, 224, 200, 0.28)';
       ctx.stroke();
 
-      ctx.fillStyle = '#f4eee1';
-      ctx.fillText(text, sp.x, by + th * 0.5 + 0.5);
+      ctx.fillStyle = isHi ? '#ffffff' : '#f4eee1';
+      ctx.fillText(text, bx + tw * 0.5, by + th * 0.5 + 0.5);
     }
 
     // Major street labels when zoomed in (>= 1.0 px/m)

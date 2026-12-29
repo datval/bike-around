@@ -189,8 +189,11 @@ function mergeStaticGroupByMaterial(group) {
 
   if (meshCount === 0) return;
 
-  // Keep any InstancedMesh children intact while removing merged sub-groups/meshes
-  const keep = group.children.filter((c) => c.isInstancedMesh);
+  // Keep any InstancedMesh descendants intact while removing merged static sub-groups/meshes
+  const keep = [];
+  group.traverse((c) => {
+    if (c.isInstancedMesh) keep.push(c);
+  });
   group.clear();
   for (const k of keep) group.add(k);
 
@@ -1825,8 +1828,11 @@ export function buildPropsAndLife(worldData, terrain, roadsApi, landmarksApi, qu
   }
 
   const exclusionAreas = [];
+  const protectedZonePolys = [];
   const woodedAreas = [];
   const parkAreas = [];
+  let coldLakeWaterPoly = null;
+
   for (const a of worldData.areas || []) {
     if (!a.pts || a.pts.length < 6) continue;
     const entry = { ...a, bbox: computeFlatBBox(a.pts) };
@@ -1835,6 +1841,7 @@ export function buildPropsAndLife(worldData, terrain, roadsApi, landmarksApi, qu
       a.kind === 'pool' ||
       a.kind === 'fountain_basin' ||
       a.kind === 'pitch' ||
+      a.kind === 'track' ||
       a.kind === 'plaza'
     ) {
       exclusionAreas.push(entry);
@@ -1842,6 +1849,52 @@ export function buildPropsAndLife(worldData, terrain, roadsApi, landmarksApi, qu
       woodedAreas.push(entry);
       if (a.kind === 'park') parkAreas.push(entry);
     }
+  }
+
+  // Register every verified waterPoly (Cold Lake + Central Park Ponds) into both exclusionAreas & protectedZonePolys
+  for (const wp of worldData.waterPolys || []) {
+    if (!wp.pts || wp.pts.length < 6) continue;
+    const entry = { pts: wp.pts, bbox: computeFlatBBox(wp.pts), kind: wp.kind || 'lake' };
+    exclusionAreas.push(entry);
+    protectedZonePolys.push(entry);
+    if (wp.kind === 'lake' && !coldLakeWaterPoly) coldLakeWaterPoly = entry;
+  }
+
+  // Protect 26 May Stadium pitches, running track, Cold Lake pools/parking plaza, and Mertskhali inner courtyard
+  const extraProtectedPts = [
+    mf.stadium26May?.mainPitch?.pts,
+    mf.stadium26May?.runningTrack?.pts,
+    mf.stadium26May?.eastPitch?.pts,
+    mf.mertskhaliMall?.courtyard?.pts,
+    mf.coldLake?.parkingPlaza?.pts,
+    ...(mf.coldLake?.pools || []).map((p) => p.pts),
+  ];
+  for (const pts of extraProtectedPts) {
+    if (!pts || pts.length < 6) continue;
+    const entry = { pts, bbox: computeFlatBBox(pts) };
+    exclusionAreas.push(entry);
+    protectedZonePolys.push(entry);
+  }
+
+  function isClearOfColdLakeWater(x, z, pad = 2.6) {
+    if (!coldLakeWaterPoly) return true;
+    const bb = coldLakeWaterPoly.bbox;
+    if (x < bb.minX - pad || x > bb.maxX + pad || z < bb.minZ - pad || z > bb.maxZ + pad) return true;
+    if (pointInFlatPoly(x, z, coldLakeWaterPoly.pts)) return false;
+    if (pad > 0 && distSqToFlatPolyEdges(x, z, coldLakeWaterPoly.pts) < pad * pad) return false;
+    return true;
+  }
+
+  function isClearOfProtectedZones(x, z, pad = 2.2) {
+    const padSq = pad * pad;
+    for (let i = 0; i < protectedZonePolys.length; i++) {
+      const a = protectedZonePolys[i];
+      const bb = a.bbox;
+      if (x < bb.minX - pad || x > bb.maxX + pad || z < bb.minZ - pad || z > bb.maxZ + pad) continue;
+      if (pointInFlatPoly(x, z, a.pts)) return false;
+      if (pad > 0 && distSqToFlatPolyEdges(x, z, a.pts) < padSq) return false;
+    }
+    return true;
   }
 
   function isClearOfExclusionAreas(x, z, pad = 2.2) {
@@ -1860,6 +1913,13 @@ export function buildPropsAndLife(worldData, terrain, roadsApi, landmarksApi, qu
       return false;
     }
     if (mf.minerFountain && Math.hypot(x - mf.minerFountain.x, z - mf.minerFountain.z) < 17.5) {
+      return false;
+    }
+    // Keep Cold Lake SW viewing platform & Restaurant Lakeside cobblestone terrace/pier clear of random trees
+    if (mf.coldLake?.viewingPlatform && Math.hypot(x - mf.coldLake.viewingPlatform.x, z - mf.coldLake.viewingPlatform.z) < 11.0) {
+      return false;
+    }
+    if (x >= 712 && x <= 744 && z >= -290 && z <= -274) {
       return false;
     }
     return true;
@@ -1891,15 +1951,32 @@ export function buildPropsAndLife(worldData, terrain, roadsApi, landmarksApi, qu
     return true;
   }
 
-  // Precompute all drivable (non-parkPath) road segments with fast bounding boxes
+  // Precompute all drivable (non-parkPath) road segments AND footway/promenade segments with fast bounding boxes
   const MINER_PLAZA_WAY_IDS = new Set([
     635509668, 635509669, 1214048917, 1214048918, 1281840816,
     1281840818, 1281840819, 1264111189, 1264111190, 1264111191, 1281840817,
   ]);
   const drivableRoadSegs = [];
+  const footwaySegs = [];
   for (const s of roadsApi.roadSegments || []) {
-    if (s.bucketKey === 'parkPath') continue;
     const roadIdNum = Number(s.roadId);
+    if (s.bucketKey === 'parkPath') {
+      const hwF = (s.widthM || 2.4) * 0.5;
+      footwaySegs.push({
+        roadId: roadIdNum,
+        x0: s.x0,
+        z0: s.z0,
+        dx: s.dx,
+        dz: s.dz,
+        len: s.len,
+        halfW: hwF,
+        minX: Math.min(s.x0, s.x1) - hwF,
+        maxX: Math.max(s.x0, s.x1) + hwF,
+        minZ: Math.min(s.z0, s.z1) - hwF,
+        maxZ: Math.max(s.z0, s.z1) + hwF,
+      });
+      continue;
+    }
     const w = roadIdNum === 127168682 ? Math.max(s.widthM || 8.2, 8.2) : (s.widthM || 6.0);
     const halfW = w * 0.5;
     drivableRoadSegs.push({
@@ -1916,6 +1993,19 @@ export function buildPropsAndLife(worldData, terrain, roadsApi, landmarksApi, qu
       minZ: Math.min(s.z0, s.z1) - halfW,
       maxZ: Math.max(s.z0, s.z1) + halfW,
     });
+  }
+
+  function isClearOfFootways(x, z, pad = 1.8) {
+    for (let i = 0; i < footwaySegs.length; i++) {
+      const s = footwaySegs[i];
+      if (x < s.minX - pad || x > s.maxX + pad || z < s.minZ - pad || z > s.maxZ + pad) continue;
+      const proj = THREE.MathUtils.clamp((x - s.x0) * s.dx + (z - s.z0) * s.dz, 0, s.len);
+      const px = s.x0 + s.dx * proj;
+      const pz = s.z0 + s.dz * proj;
+      const clearR = s.halfW + pad;
+      if ((x - px) * (x - px) + (z - pz) * (z - pz) < clearR * clearR) return false;
+    }
+    return true;
   }
 
   // Canonical Miner Junction Plaza asphalt envelope (locked with @road-pavement-eng & @miner-arch-eng #51)
@@ -3180,6 +3270,207 @@ export function buildPropsAndLife(worldData, terrain, roadsApi, landmarksApi, qu
     }
   }
 
+  // 1D. Hotel Tbilisi Tsereteli Frontage: Rusticated Cream Stone-Pillar & Ornate Wrought-Iron Fence + Arched Entrance Portal
+  //     (Akaki Tsereteli St `100741293`, West side = -1, d = 76..176m, cleanly behind West sidewalk at off = 7.25m!)
+  {
+    const tserSamples = sampleRoadWay(100741293, 2.6);
+    const htPortalD = 122.0;
+    let portalPlaced = false;
+    for (let i = 0; i < tserSamples.length - 1; i++) {
+      const s0 = tserSamples[i];
+      const s1 = tserSamples[i + 1];
+      const dMid = (s0.dist + s1.dist) * 0.5;
+      if (dMid < 76 || dMid > 176) continue;
+
+      const off = 7.25;
+      const x0 = s0.x - s0.nx * off, z0 = s0.z - s0.nz * off;
+      const x1 = s1.x - s1.nx * off, z1 = s1.z - s1.nz * off;
+      const mx = (x0 + x1) * 0.5, mz = (z0 + z1) * 0.5;
+      if (!isClearOfAllDrivableRoads(mx, mz, 1.2) || !isClearOfBuildings(mx, mz, 1.2)) continue;
+
+      const segLen = Math.hypot(x1 - x0, z1 - z0);
+      const my = terrain.getHeight(mx, mz);
+      // Local +Z faces East toward Tsereteli St (`s0.nx, s0.nz`)
+      const ang = Math.atan2(s0.nx + s1.nx, s0.nz + s1.nz);
+
+      // Arched cream-stone entrance portal gatehouse at d ~ 122m (exact match to SV `step_161_shot_2_sv_42_3271_W_hotel_tbilisi.png`!)
+      if (Math.abs(dMid - htPortalD) < 2.2) {
+        if (!portalPlaced) {
+          portalPlaced = true;
+          const pg = new THREE.Group();
+          pg.position.set(mx, my, mz);
+          pg.rotation.y = ang;
+          // Twin rusticated stone portal piers + vaulted header arch + cornice roof + bronze finial
+          for (const sx of [-1.25, 1.25]) {
+            const pCol = new THREE.Mesh(new THREE.BoxGeometry(0.82, 3.65, 1.45), limestoneWallMat);
+            pCol.position.set(sx, 1.75, 0);
+            pCol.castShadow = true;
+            pCol.receiveShadow = true;
+            pg.add(pCol);
+          }
+          const lintel = new THREE.Mesh(new THREE.BoxGeometry(3.38, 0.92, 1.52), limestoneWallMat);
+          lintel.position.set(0, 3.85, 0);
+          lintel.castShadow = true;
+          const cornice = new THREE.Mesh(new THREE.BoxGeometry(3.62, 0.22, 1.72), plasterWallMat);
+          cornice.position.set(0, 4.38, 0);
+          // Bronze/weathered-copper finial ornament crowning the portal
+          const finialBase = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.32, 0.68), rustGateMat);
+          finialBase.position.set(0, 4.65, 0);
+          const finialCrest = new THREE.Mesh(new THREE.ConeGeometry(0.32, 0.72, 6), rustGateMat);
+          finialCrest.position.set(0, 5.12, 0);
+          // Ornate wrought-iron inner gate inside the arch
+          for (const gx of [-0.55, -0.25, 0.0, 0.25, 0.55]) {
+            const bar = new THREE.Mesh(new THREE.BoxGeometry(0.036, 2.75, 0.036), darkIronMat);
+            bar.position.set(gx, 1.5, 0);
+            pg.add(bar);
+          }
+          const gateTop = new THREE.Mesh(new THREE.BoxGeometry(1.7, 0.06, 0.06), darkIronMat);
+          gateTop.position.set(0, 2.75, 0);
+          const gateMid = new THREE.Mesh(new THREE.BoxGeometry(1.7, 0.05, 0.05), darkIronMat);
+          gateMid.position.set(0, 1.35, 0);
+          pg.add(lintel, cornice, finialBase, finialCrest, gateTop, gateMid);
+          wallsGroup.add(pg);
+        }
+        continue;
+      }
+
+      // Grounded low cream-limestone plinth curb
+      const plinth = new THREE.Mesh(new THREE.BoxGeometry(segLen + 0.14, 0.95, 0.44), limestoneWallMat);
+      plinth.position.set(mx, my + 0.22, mz);
+      plinth.rotation.y = ang;
+      plinth.castShadow = true;
+      plinth.receiveShadow = true;
+      wallsGroup.add(plinth);
+
+      // Ornate black wrought-iron spear fence bay with top/bottom rails & base scroll loops
+      const fg = new THREE.Group();
+      fg.position.set(mx, my + 0.68, mz);
+      fg.rotation.y = ang;
+      for (const ry of [0.14, 1.32]) {
+        const rail = new THREE.Mesh(new THREE.BoxGeometry(segLen, 0.048, 0.05), darkIronMat);
+        rail.position.y = ry;
+        fg.add(rail);
+      }
+      const pickets = Math.max(5, Math.round(segLen * 3.1));
+      const picketGeo = new THREE.BoxGeometry(0.032, 1.48, 0.032);
+      for (let p = 0; p < pickets; p++) {
+        const px = -segLen * 0.46 + (p / Math.max(1, pickets - 1)) * segLen * 0.92;
+        const bar = new THREE.Mesh(picketGeo, darkIronMat);
+        bar.position.set(px, 0.78, 0);
+        fg.add(bar);
+      }
+      for (const rx of [-segLen * 0.28, segLen * 0.28]) {
+        const scroll = new THREE.Mesh(new THREE.TorusGeometry(0.18, 0.024, 5, 10), darkIronMat);
+        scroll.position.set(rx, 0.34, 0);
+        fg.add(scroll);
+      }
+      wallsGroup.add(fg);
+
+      // Rusticated square cream-stone pillar every ~5.2m
+      if (i % 2 === 0) {
+        const py0 = terrain.getHeight(x0, z0);
+        const pShaft = new THREE.Mesh(new THREE.BoxGeometry(0.68, 2.55, 0.68), limestoneWallMat);
+        pShaft.position.set(x0, py0 + 1.05, z0);
+        pShaft.rotation.y = ang;
+        pShaft.castShadow = true;
+        pShaft.receiveShadow = true;
+        const pCap = new THREE.Mesh(new THREE.BoxGeometry(0.84, 0.16, 0.84), plasterWallMat);
+        pCap.position.set(x0, py0 + 2.38, z0);
+        pCap.rotation.y = ang;
+        wallsGroup.add(pShaft, pCap);
+      }
+      if (i % 3 === 0) wallGrassCandidates.push([mx + s0.nx * 0.34, mz + s0.nz * 0.34, 0.82]);
+    }
+  }
+
+  // 1E. Residential Quarter Roadside Garden Hedges & Low Imeretian Yard Walls
+  //     (Vakhtang Gorgasali St, 26 Maisi St, Egnate Ninoshvili St & Lanes, Nikoloz Baratashvili St West)
+  {
+    const resWallRoads = [
+      { id: 100744804, dStart: 22, dEnd: 350, sides: [1, -1] },   // Vakhtang Gorgasali St
+      { id: 263463996, dStart: 24, dEnd: 136, sides: [1, -1] },   // 26 Maisi St West
+      { id: 130738834, dStart: 16, dEnd: 410, sides: [1, -1] },   // 26 Maisi St Mid
+      { id: 100744981, dStart: 18, dEnd: 240, sides: [1, -1] },   // Egnate Ninoshvili St
+      { id: 798872230, dStart: 18, dEnd: 265, sides: [1, -1] },   // Egnate Ninoshvili 1st Lane
+      { id: 1241707585, dStart: 18, dEnd: 224, sides: [1, -1] },  // Egnate Ninoshvili 2nd Lane
+      { id: 100740869, dStart: 70, dEnd: 510, sides: [1, -1] },   // Nikoloz Baratashvili St West
+    ];
+    for (const rw of resWallRoads) {
+      const rSamples = sampleRoadWay(rw.id, 3.8);
+      if (rSamples.length < 3) continue;
+      for (const side of rw.sides) {
+        for (let i = 0; i < rSamples.length - 1; i++) {
+          const s0 = rSamples[i];
+          const s1 = rSamples[i + 1];
+          const dMid = (s0.dist + s1.dist) * 0.5;
+          if (dMid < rw.dStart || dMid > rw.dEnd) continue;
+          // Leave realistic driveway & cross-lane gaps every ~26m so streets stay open & breathable
+          const parcelPhase = Math.floor(dMid / 22);
+          if (dMid % 22 < 5.5) continue;
+
+          const off = (s0.widthM || 6.0) * 0.5 + 3.15;
+          const x0 = s0.x + s0.nx * side * off, z0 = s0.z + s0.nz * side * off;
+          const x1 = s1.x + s1.nx * side * off, z1 = s1.z + s1.nz * side * off;
+          const mx = (x0 + x1) * 0.5, mz = (z0 + z1) * 0.5;
+          if (mx < bounds.xMin + 12 || mx > bounds.xMax - 12 || mz < bounds.zNorth + 12 || mz > bounds.zSouth - 12) continue;
+          if (!isClearOfAllDrivableRoads(mx, mz, 2.0)) continue;
+          if (!isClearOfBuildings(mx, mz, 1.8) || !isClearOfExclusionAreas(mx, mz, 2.2) || !isClearOfProtectedZones(mx, mz, 2.5)) continue;
+          if (!isClearOfFootways(mx, mz, 1.6)) continue;
+
+          const segLen = Math.hypot(x1 - x0, z1 - z0);
+          if (segLen < 1.2 || segLen > 6.5) continue;
+          const my = terrain.getHeight(mx, mz);
+          const ang = Math.atan2(-(s0.nx + s1.nx) * side, -(s0.nz + s1.nz) * side);
+          const stylePick = seededRand(rw.id * 0.001 + parcelPhase * 17.3 + side * 5.1);
+
+          if (stylePick < 0.48) {
+            // Trimmed green Imeretian garden hedge (compact core + 3 alpha-cutout leaf clusters)
+            const core = new THREE.Mesh(new THREE.BoxGeometry(segLen + 0.1, 1.35, 0.52), hedgeCoreMat);
+            core.position.set(mx, my + 0.65, mz);
+            core.rotation.y = ang;
+            core.castShadow = true;
+            core.receiveShadow = true;
+            wallsGroup.add(core);
+            for (let k = 0; k < 3; k++) {
+              const f = (k + 0.5) / 3;
+              const px = x0 + (x1 - x0) * f;
+              const pz = z0 + (z1 - z0) * f;
+              hedgePuffs.push([px, terrain.getHeight(px, pz) + 0.92 + (k % 2) * 0.25, pz, 0.72 + seededRand(i * 11 + k) * 0.22]);
+            }
+          } else if (stylePick < 0.80) {
+            // Low cut-limestone / plastered yard wall with concrete coping cap
+            const wallH = 1.18 + (parcelPhase % 2) * 0.24;
+            const mat = parcelPhase % 3 === 0 ? plasterWallMat : limestoneWallMat;
+            const wMesh = new THREE.Mesh(new THREE.BoxGeometry(segLen + 0.12, wallH + 0.45, 0.34), mat);
+            wMesh.position.set(mx, my + wallH * 0.5 - 0.22, mz);
+            wMesh.rotation.y = ang;
+            wMesh.castShadow = true;
+            wMesh.receiveShadow = true;
+            const cap = new THREE.Mesh(new THREE.BoxGeometry(segLen + 0.14, 0.09, 0.40), concreteMat);
+            cap.position.set(mx, my + wallH + 0.02, mz);
+            cap.rotation.y = ang;
+            wallsGroup.add(wMesh, cap);
+          } else {
+            // Low stone curb + simple dark-iron garden picket fence
+            const curb = new THREE.Mesh(new THREE.BoxGeometry(segLen + 0.1, 0.58, 0.32), concreteMat);
+            curb.position.set(mx, my + 0.12, mz);
+            curb.rotation.y = ang;
+            const railTop = new THREE.Mesh(new THREE.BoxGeometry(segLen, 0.045, 0.045), darkIronMat);
+            railTop.position.set(mx, my + 1.38, mz);
+            railTop.rotation.y = ang;
+            const railBot = new THREE.Mesh(new THREE.BoxGeometry(segLen, 0.045, 0.045), darkIronMat);
+            railBot.position.set(mx, my + 0.56, mz);
+            railBot.rotation.y = ang;
+            const post = new THREE.Mesh(new THREE.BoxGeometry(0.14, 1.52, 0.14), darkIronMat);
+            post.position.set(x0, terrain.getHeight(x0, z0) + 0.72, z0);
+            post.rotation.y = ang;
+            wallsGroup.add(curb, railTop, railBot, post);
+          }
+        }
+      }
+    }
+  }
+
   if (hedgePuffs.length > 0) {
     const hpGeo = buildLeafCardCanopyGeo(
       [{ ox: 0, oy: 0, oz: 0, rx: 0.74, ry: 0.64, rz: 0.62, aoBase: 0.60, count: 11 }],
@@ -3208,7 +3499,7 @@ export function buildPropsAndLife(worldData, terrain, roadsApi, landmarksApi, qu
     });
     wallsGroup.add(hpIm);
   }
-  root.add(wallsGroup);
+  // wallsGroup is merged cleanly inside unified staticPropsGroup below to eliminate duplicate draw calls!
 
   // =========================================================================
   // 2. MULTI-LAYERED SUBTROPICAL COLCHIS FLORA
@@ -3708,9 +3999,11 @@ export function buildPropsAndLife(worldData, terrain, roadsApi, landmarksApi, qu
         if (!pointInAreaWithHoles(x, z, area)) continue;
         if (!canPlaceTreeAt(x, z, isForest ? 8.5 : 9.5)) continue;
         if (!isClearOfAllDrivableRoads(x, z, 2.2)) continue;
+        if (!isClearOfFootways(x, z, 2.0)) continue;
         if (!isClearOfForecourts(x, z)) continue;
         if (!isClearOfBuildings(x, z, 3.8)) continue;
         if (!isClearOfExclusionAreas(x, z, 2.4)) continue;
+        if (!isClearOfProtectedZones(x, z, 2.6)) continue;
         if (!isClearOfWaterways(x, z, 2.2)) continue;
 
         const pick = seededRand(polySeed * 53.1);
@@ -3729,12 +4022,454 @@ export function buildPropsAndLife(worldData, terrain, roadsApi, landmarksApi, qu
     }
   }
 
-  // Final bulletproof clearance guard on every single tree list (ZERO trees inside any drivable road, Miner Plaza, Roundabout, or Tsereteli Junction!)
-  const safeCypress = cypressPositions.filter(([x, z]) => isClearOfAllDrivableRoads(x, z, 1.05));
-  const safeCedar = cedarPositions.filter(([x, z]) => isClearOfAllDrivableRoads(x, z, 1.05));
-  const safePine = pinePositions.filter(([x, z]) => isClearOfAllDrivableRoads(x, z, 1.05));
-  const safePalm = palmPositions.filter(([x, z]) => isClearOfAllDrivableRoads(x, z, 1.05));
-  const safeBroadleaf = broadleafPositions.filter(([x, z]) => isClearOfAllDrivableRoads(x, z, 1.05));
+  const willowPositions = [];
+  const tsereteliTreePits = [];
+
+  // 2e. Akaki Tsereteli St (South-to-Mid 350m gap!) & Both Mertskhali Plazas Flora:
+  //     - Grand Colchis plane trees framing the Cream Shopping Gallery (`42.3291-42.3294`)
+  //     - Hotel Tbilisi green slope Himalayan Deodar Cedars & mature shade trees
+  //     - 2 compact Windmill Fan Palms + manicured boxwood shrubs fronting `ჩვენი ქალაქი` (`42.3285, 42.5988`)
+  //     - Mature Colchis plane & shade trees along South-to-Mid Tsereteli sidewalks!
+  {
+    // Cream Shopping Gallery wide west plaza Colchis plane trees (`42.3291..42.3294` -> z=-66..-100.5)
+    for (const [tx, tz, sc] of [
+      [-56.8, -56.5, 1.24],
+      [-56.8, -66.5, 1.32],
+      [-56.8, -77.5, 1.34],
+      [-56.8, -89.5, 1.30],
+      [-56.8, -100.5, 1.26],
+    ]) {
+      if (isClearOfAllDrivableRoads(tx, tz, 1.4) && isClearOfBuildings(tx, tz, 2.4)) {
+        broadleafPositions.push([tx, tz, sc, false]);
+        tsereteliTreePits.push([tx, tz]);
+        registerTree(tx, tz);
+      }
+    }
+
+    // `ჩვენი ქალაქი` (`42.3285, 42.5988`, `way/801354936`): 2 compact Windmill Fan Palms framing the outer flanks cleanly below the gold 2F lettering!
+    for (const [px, pz, sc] of [
+      [-51.4, -5.8, 0.44],
+      [-51.0, 11.4, 0.45],
+    ]) {
+      if (isClearOfAllDrivableRoads(px, pz, 1.4) && isClearOfBuildings(px, pz, 1.8)) {
+        palmPositions.push([px, pz, sc]);
+        registerTree(px, pz);
+      }
+    }
+    for (const [sx, sz, sc] of [
+      [-49.5, -4.6, 0.58],
+      [-49.5, -1.8, 0.48],
+      [-49.4, 3.0, 0.46],
+      [-49.3, 8.6, 0.50],
+      [-49.3, 11.4, 0.62],
+    ]) {
+      if (isClearOfAllDrivableRoads(sx, sz, 1.1) && isClearOfBuildings(sx, sz, 1.2)) {
+        shrubPositions.push([sx, sz, sc]);
+      }
+    }
+
+    // Hotel Tbilisi green slope behind the West Tsereteli stone-pillar fence (`100741293`, d=56..182m, side=-1)
+    for (let d = 56; d <= 182; d += 11.5) {
+      const ptNear = pointOnRoad(100741293, d, -1, 10.6 + (d % 3) * 1.3);
+      if (
+        ptNear &&
+        canPlaceTreeAt(ptNear.x, ptNear.z, 6.8) &&
+        isClearOfAllDrivableRoads(ptNear.x, ptNear.z, 2.0) &&
+        isClearOfBuildings(ptNear.x, ptNear.z, 2.6) &&
+        isClearOfExclusionAreas(ptNear.x, ptNear.z, 1.8)
+      ) {
+        const r = seededRand(d * 13.7);
+        if (r < 0.48) cedarPositions.push([ptNear.x, ptNear.z, 1.22 + r * 0.26]);
+        else broadleafPositions.push([ptNear.x, ptNear.z, 1.20 + r * 0.28, false]);
+        registerTree(ptNear.x, ptNear.z);
+      }
+      const ptDeep = pointOnRoad(100741293, d + 5.0, -1, 19.0 + (d % 4) * 2.2);
+      if (
+        ptDeep &&
+        canPlaceTreeAt(ptDeep.x, ptDeep.z, 7.8) &&
+        isClearOfAllDrivableRoads(ptDeep.x, ptDeep.z, 2.4) &&
+        isClearOfBuildings(ptDeep.x, ptDeep.z, 3.0) &&
+        isClearOfExclusionAreas(ptDeep.x, ptDeep.z, 2.0)
+      ) {
+        if (seededRand(d * 29.1) < 0.55) cedarPositions.push([ptDeep.x, ptDeep.z, 1.28 + seededRand(d * 5) * 0.25]);
+        else broadleafPositions.push([ptDeep.x, ptDeep.z, 1.24 + seededRand(d * 7) * 0.28, false]);
+        registerTree(ptDeep.x, ptDeep.z);
+      }
+      if (d % 23 < 11.5) {
+        const shPt = pointOnRoad(100741293, d + 3.0, -1, 9.2);
+        if (shPt && isClearOfAllDrivableRoads(shPt.x, shPt.z, 1.6) && isClearOfBuildings(shPt.x, shPt.z, 1.8)) {
+          shrubPositions.push([shPt.x, shPt.z, 0.85 + seededRand(d * 3.1) * 0.45]);
+        }
+      }
+    }
+
+    // Remaining South-to-Mid Akaki Tsereteli St shade trees (West & East sidewalks, skipping Chveni Qalaqi & Univermag forecourt)
+    for (let d = 26; d <= 338; d += 15.0) {
+      for (const side of [-1, 1]) {
+        if (side === -1 && d >= 220 && d <= 258) continue; // Keep `ჩვენი ქალაქი` cafe open
+        if (side === 1 && d >= 178 && d <= 246) continue;  // Keep Old Univermag / Mertskhali colonnade forecourt open
+        if (side === 1 && d >= 252 && d <= 276) continue;  // Keep Coffee Drive TUPINAMBA kiosk clear
+        const pt = pointOnRoad(100741293, d, side, 8.8 + (d % 4) * 0.6);
+        if (!pt || !canPlaceTreeAt(pt.x, pt.z, 8.5)) continue;
+        if (!isClearOfAllDrivableRoads(pt.x, pt.z, 2.0) || !isClearOfBuildings(pt.x, pt.z, 2.6)) continue;
+        if (!isClearOfExclusionAreas(pt.x, pt.z, 2.0) || !isClearOfProtectedZones(pt.x, pt.z, 2.4)) continue;
+        const r = seededRand(d * 19.1 + side * 7.3);
+        if (r < 0.72) broadleafPositions.push([pt.x, pt.z, 1.12 + r * 0.28, d < 80]);
+        else if (r < 0.88) cypressPositions.push([pt.x, pt.z, 0.96 + r * 0.2]);
+        else cedarPositions.push([pt.x, pt.z, 1.12 + r * 0.22]);
+        registerTree(pt.x, pt.z);
+      }
+    }
+
+    // Lush framing greenery north of Mertskhali Mall behind Coffee Drive TUPINAMBA & along Upper Tsereteli
+    for (const [bx, bz, s, kind] of [
+      [-23.5, -24.0, 1.28, 'broadleaf'],
+      [-16.0, -28.0, 1.22, 'cedar'],
+      [-28.0, -34.0, 1.16, 'broadleaf'],
+      [-26.0, -52.0, 1.20, 'broadleaf'],
+      [-34.0, -68.0, 1.15, 'cypress'],
+      [-55.0, -246.0, 1.18, 'broadleaf'],
+      [-40.0, -238.0, 1.12, 'cypress'],
+    ]) {
+      if (
+        canPlaceTreeAt(bx, bz, 6.5) &&
+        isClearOfAllDrivableRoads(bx, bz, 1.8) &&
+        isClearOfBuildings(bx, bz, 2.4) &&
+        isClearOfProtectedZones(bx, bz, 2.5)
+      ) {
+        if (kind === 'cedar') cedarPositions.push([bx, bz, s]);
+        else if (kind === 'cypress') cypressPositions.push([bx, bz, s]);
+        else broadleafPositions.push([bx, bz, s, false]);
+        registerTree(bx, bz);
+      }
+    }
+  }
+
+  // 2f. 26 May Stadium Streetscape: Neat Row of Tall Slender Italian Cypresses along the Scalloped NW Concrete Wall on Otia Ioseliani St!
+  {
+    for (let d = 126; d <= 324; d += 10.2) {
+      // Skip the two pedestrian footbridge access gaps into the stadium NW concourse
+      if (Math.abs(d - 238) < 6.5 || Math.abs(d - 292) < 6.5) continue;
+      const pt = pointOnRoad(100738401, d, 1, 7.6);
+      if (!pt) continue;
+      if (!isClearOfAllDrivableRoads(pt.x, pt.z, 1.8)) continue;
+      if (!isClearOfBuildings(pt.x, pt.z, 2.0)) continue;
+      if (!isClearOfProtectedZones(pt.x, pt.z, 2.0)) continue;
+      if (!isClearOfFootways(pt.x, pt.z, 1.4)) continue;
+      cypressPositions.push([pt.x, pt.z, 1.08 + seededRand(d * 11.3) * 0.28]);
+      registerTree(pt.x, pt.z);
+    }
+    // Companion shade trees & cypresses along the NW side of Otia Ioseliani St (Sanatorium Iveria hillside) & SW stadium grounds
+    for (let d = 110; d <= 318; d += 18.0) {
+      const ptNW = pointOnRoad(100738401, d, -1, 9.5 + (d % 3) * 1.8);
+      if (
+        ptNW &&
+        canPlaceTreeAt(ptNW.x, ptNW.z, 8.0) &&
+        isClearOfAllDrivableRoads(ptNW.x, ptNW.z, 3.0) &&
+        isClearOfBuildings(ptNW.x, ptNW.z, 3.0) &&
+        isClearOfProtectedZones(ptNW.x, ptNW.z, 2.5)
+      ) {
+        const r = seededRand(d * 17.7);
+        if (r < 0.35) cedarPositions.push([ptNW.x, ptNW.z, 1.18 + r * 0.25]);
+        else if (r < 0.55) cypressPositions.push([ptNW.x, ptNW.z, 1.05 + r * 0.22]);
+        else broadleafPositions.push([ptNW.x, ptNW.z, 1.16 + r * 0.28, false]);
+        registerTree(ptNW.x, ptNW.z);
+      }
+    }
+    for (const [sx, sz, sc, kind] of [
+      [392.0, 48.0, 1.18, 'broadleaf'],
+      [388.0, 66.0, 1.12, 'cypress'],
+      [458.0, 88.0, 1.24, 'broadleaf'],
+      [476.0, 82.0, 1.20, 'cedar'],
+      [518.0, 56.0, 1.18, 'broadleaf'],
+      [540.0, -182.0, 1.16, 'cypress'],
+      [564.0, -166.0, 1.18, 'broadleaf'],
+    ]) {
+      if (
+        canPlaceTreeAt(sx, sz, 6.5) &&
+        isClearOfAllDrivableRoads(sx, sz, 2.2) &&
+        isClearOfBuildings(sx, sz, 2.8) &&
+        isClearOfProtectedZones(sx, sz, 2.5) &&
+        isClearOfFootways(sx, sz, 1.8)
+      ) {
+        if (kind === 'cedar') cedarPositions.push([sx, sz, sc]);
+        else if (kind === 'cypress') cypressPositions.push([sx, sz, sc]);
+        else broadleafPositions.push([sx, sz, sc, false]);
+        registerTree(sx, sz);
+      }
+    }
+  }
+
+  // 2g. Cold Lake / Tsivi Tba Streetscape: Lush Weeping Willows & Lakeside Deciduous Trees Ringing Natural Banks
+  //     (East bay, North shore hillside, SW Lakeside Park — strictly OUTSIDE `waterPolys[0]` water basin and off paths!)
+  if (coldLakeWaterPoly && coldLakeWaterPoly.pts && coldLakeWaterPoly.pts.length >= 6) {
+    const pts = coldLakeWaterPoly.pts;
+    const nV = pts.length / 2;
+    let shoreDistAcc = 0;
+    let shoreSeed = 31;
+    for (let i = 0; i < nV; i++) {
+      const x0 = pts[i * 2], z0 = pts[i * 2 + 1];
+      const x1 = pts[((i + 1) % nV) * 2], z1 = pts[((i + 1) % nV) * 2 + 1];
+      const dx = x1 - x0, dz = z1 - z0;
+      const segLen = Math.hypot(dx, dz);
+      if (segLen < 0.5) continue;
+      // Determine guaranteed outward (dry land) normal by testing both sides against lake polygon
+      let nx = -dz / segLen, nz = dx / segLen;
+      const mx = (x0 + x1) * 0.5, mz = (z0 + z1) * 0.5;
+      if (pointInFlatPoly(mx + nx * 2.5, mz + nz * 2.5, pts)) {
+        nx = -nx;
+        nz = -nz;
+      }
+      shoreDistAcc += segLen;
+      if (shoreDistAcc < 15.5) continue;
+      shoreDistAcc = 0;
+      shoreSeed++;
+
+      // Leave the immediate front sightline of Restaurant Lakeside terrace & pier open!
+      if (mx >= 708 && mx <= 752 && mz <= -265) continue;
+      // Leave SW viewing platform open to the water
+      if (mf.coldLake?.viewingPlatform && Math.hypot(mx - mf.coldLake.viewingPlatform.x, mz - mf.coldLake.viewingPlatform.z) < 15.0) continue;
+
+      const bankOff = 4.6 + seededRand(shoreSeed * 7.3) * 3.2;
+      const wx = mx + nx * bankOff;
+      const wz = mz + nz * bankOff;
+      if (wx < bounds.xMin + 8 || wx > bounds.xMax - 8 || wz < bounds.zNorth + 8 || wz > bounds.zSouth - 8) continue;
+      if (!canPlaceTreeAt(wx, wz, 8.2)) continue;
+      if (!isClearOfColdLakeWater(wx, wz, 3.2)) continue;
+      if (!isClearOfProtectedZones(wx, wz, 2.8)) continue;
+      if (!isClearOfExclusionAreas(wx, wz, 2.2)) continue;
+      if (!isClearOfAllDrivableRoads(wx, wz, 2.5)) continue;
+      if (!isClearOfFootways(wx, wz, 2.3)) continue;
+      if (!isClearOfBuildings(wx, wz, 3.2)) continue;
+
+      const r = seededRand(shoreSeed * 19.7);
+      if (r < 0.68) {
+        willowPositions.push([wx, wz, 0.96 + seededRand(shoreSeed * 11.1) * 0.34]);
+      } else {
+        broadleafPositions.push([wx, wz, 1.08 + seededRand(shoreSeed * 13.3) * 0.32, false]);
+      }
+      registerTree(wx, wz);
+    }
+
+    // Lush lakeside backdrop woods: North shore hillside, East bay wooded banks & SW Lakeside Park green borders
+    const lakeWoodZones = [
+      { minX: 560, maxX: 845, minZ: -355, maxZ: -292, step: 22.0 }, // North shore hillside behind Restaurant Lakeside
+      { minX: 765, maxX: 965, minZ: -265, maxZ: -115, step: 20.5 }, // East bay natural banks
+      { minX: 552, maxX: 718, minZ: -195, maxZ: -52, step: 21.5 },  // SW Lakeside Park lawn fringes
+    ];
+    let lwSeed = 701;
+    for (const zBox of lakeWoodZones) {
+      const st = zBox.step / Math.sqrt(density);
+      for (let gx = zBox.minX; gx <= zBox.maxX; gx += st) {
+        for (let gz = zBox.minZ; gz <= zBox.maxZ; gz += st) {
+          lwSeed++;
+          const x = gx + (seededRand(lwSeed * 13.1) - 0.5) * st * 0.72;
+          const z = gz + (seededRand(lwSeed * 23.7) - 0.5) * st * 0.72;
+          if (x < bounds.xMin + 10 || x > bounds.xMax - 10 || z < bounds.zNorth + 10 || z > bounds.zSouth - 10) continue;
+          if (!canPlaceTreeAt(x, z, 9.5)) continue;
+          if (!isClearOfColdLakeWater(x, z, 3.8)) continue;
+          if (!isClearOfProtectedZones(x, z, 3.0)) continue;
+          if (!isClearOfExclusionAreas(x, z, 2.5)) continue;
+          if (!isClearOfAllDrivableRoads(x, z, 3.4)) continue;
+          if (!isClearOfFootways(x, z, 2.5)) continue;
+          if (!isClearOfBuildings(x, z, 3.6)) continue;
+          if (!isClearOfWaterways(x, z, 2.2)) continue;
+          const pick = seededRand(lwSeed * 41.3);
+          const sc = 0.96 + seededRand(lwSeed * 59.1) * 0.40;
+          if (pick < 0.24) willowPositions.push([x, z, sc * 0.98]);
+          else if (pick < 0.42) cedarPositions.push([x, z, sc * 1.08]);
+          else if (pick < 0.52) cypressPositions.push([x, z, sc * 0.95]);
+          else broadleafPositions.push([x, z, sc * 1.10, false]);
+          registerTree(x, z);
+        }
+      }
+    }
+  }
+
+  // 2h. Lush Residential Quarters (Vakhtang Gorgasali St, 26 Maisi St, Egnate Ninoshvili St & Lanes, Nikoloz Baratashvili St West)
+  //     Authentic Imeretian yard trees (cypresses, broadleaf fruit/shade trees, palms, cedars, shrubs)
+  //     STRICT clearance: >= 5.5m from road edges, >= 3.0m outside building footprints, NEVER in Cold Lake / Stadium / Mertskhali courtyard!
+  {
+    const resRoadIds = [
+      100744804,  // Vakhtang Gorgasali St
+      263463996,  // 26 Maisi St West
+      130738834,  // 26 Maisi St Mid
+      1229975341, // 26 Maisi St East
+      100739647,  // 26 Maisi 2nd Lane
+      100744981,  // Egnate Ninoshvili St
+      798872230,  // Egnate Ninoshvili 1st Lane
+      1241707585, // Egnate Ninoshvili 2nd Lane
+      1109615386, // Egnate Ninoshvili West
+      100740869,  // Nikoloz Baratashvili St West
+    ];
+    let resSeed = 901;
+    const stepM = 17.5 / Math.sqrt(density);
+    for (const rId of resRoadIds) {
+      const rSamples = sampleRoadWay(rId, stepM);
+      for (let i = 0; i < rSamples.length; i++) {
+        const s = rSamples[i];
+        for (const side of [1, -1]) {
+          // Two yard tiers: front/mid yard (halfW + 7.5..14.5m) & rear hillside orchard (halfW + 17..32m)
+          for (const tier of [0, 1]) {
+            resSeed++;
+            if (tier === 1 && seededRand(resSeed * 3.7) > 0.62) continue;
+            const halfW = (s.widthM || 6.0) * 0.5;
+            const latOff =
+              tier === 0
+                ? halfW + 7.2 + seededRand(resSeed * 11.3) * 7.8
+                : halfW + 17.0 + seededRand(resSeed * 17.9) * 16.0;
+            const x = s.x + s.nx * side * latOff + (seededRand(resSeed * 5.3) - 0.5) * 4.0;
+            const z = s.z + s.nz * side * latOff + (seededRand(resSeed * 7.1) - 0.5) * 4.0;
+            if (x < bounds.xMin + 10 || x > bounds.xMax - 10 || z < bounds.zNorth + 10 || z > bounds.zSouth - 10) continue;
+            if (!canPlaceTreeAt(x, z, 10.2)) continue;
+            if (!isClearOfAllDrivableRoads(x, z, 5.5)) continue;
+            if (!isClearOfBuildings(x, z, 3.0)) continue;
+            if (!isClearOfExclusionAreas(x, z, 2.8)) continue;
+            if (!isClearOfProtectedZones(x, z, 3.2)) continue;
+            if (!isClearOfColdLakeWater(x, z, 3.8)) continue;
+            if (!isClearOfWaterways(x, z, 2.4)) continue;
+            if (!isClearOfFootways(x, z, 2.2)) continue;
+            if (!isClearOfForecourts(x, z)) continue;
+
+            const pick = seededRand(resSeed * 31.7);
+            const sc = 0.86 + seededRand(resSeed * 43.1) * 0.42;
+            if (pick < 0.22) {
+              cypressPositions.push([x, z, sc * 0.96]);
+            } else if (pick < 0.34) {
+              palmPositions.push([x, z, sc * 0.84]);
+            } else if (pick < 0.48) {
+              cedarPositions.push([x, z, sc * 1.05]);
+            } else {
+              broadleafPositions.push([x, z, sc * 1.04, false]);
+            }
+            registerTree(x, z);
+
+            if (tier === 0 && seededRand(resSeed * 53.3) < 0.42) {
+              const sx = s.x + s.nx * side * (halfW + 6.0 + seededRand(resSeed * 19.3) * 3.5);
+              const sz = s.z + s.nz * side * (halfW + 6.0 + seededRand(resSeed * 23.1) * 3.5);
+              if (
+                isClearOfAllDrivableRoads(sx, sz, 4.5) &&
+                isClearOfBuildings(sx, sz, 2.2) &&
+                isClearOfProtectedZones(sx, sz, 2.8)
+              ) {
+                shrubPositions.push([sx, sz, 0.78 + seededRand(resSeed * 61.7) * 0.46]);
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+
+  // 2i. Lush Park Groves on Foreground Hillside Slopes Below Sanatorium Geolog (`5G`) & Sanatorium Gelati (`5H`)
+  //     + Cold Lake SW Park Lawn Backdrop Trees cleanly behind the promenade benches (`4B`)!
+  {
+    const hillsideGroves = [
+      // Sanatorium Geolog foreground & flanking park slopes (`(-235..-160, 185..256)`, framing central portico sightline!)
+      [-234.0, 224.0, 1.18, 'cedar'],
+      [-224.0, 236.0, 1.16, 'broadleaf'],
+      [-216.0, 218.0, 1.05, 'cypress'],
+      [-182.0, 198.0, 1.24, 'cedar'],
+      [-172.0, 216.0, 1.18, 'broadleaf'],
+      [-186.0, 232.0, 1.12, 'broadleaf'],
+      [-204.0, 240.0, 1.08, 'cedar'],
+      [-248.0, 208.0, 1.22, 'broadleaf'],
+      [-165.0, 238.0, 1.15, 'cypress'],
+      // Sanatorium Gelati foreground & flanking park slopes (`(-438..-316, 196..266)`, framing central white portico!)
+      [-430.0, 228.0, 1.25, 'cedar'],
+      [-412.0, 242.0, 1.18, 'broadleaf'],
+      [-396.0, 250.0, 1.12, 'cedar'],
+      [-382.0, 254.0, 1.05, 'cypress'],
+      [-338.0, 204.0, 1.22, 'cedar'],
+      [-326.0, 224.0, 1.20, 'broadleaf'],
+      [-342.0, 242.0, 1.14, 'broadleaf'],
+      [-318.0, 248.0, 1.12, 'cypress'],
+      [-356.0, 256.0, 1.16, 'cedar'],
+    ];
+    for (const [gx, gz, sc, kind] of hillsideGroves) {
+      if (
+        canPlaceTreeAt(gx, gz, 7.2) &&
+        isClearOfAllDrivableRoads(gx, gz, 4.2) &&
+        isClearOfBuildings(gx, gz, 4.0) &&
+        isClearOfFootways(gx, gz, 2.2) &&
+        isClearOfProtectedZones(gx, gz, 2.5)
+      ) {
+        if (kind === 'cedar') cedarPositions.push([gx, gz, sc]);
+        else if (kind === 'cypress') cypressPositions.push([gx, gz, sc]);
+        else broadleafPositions.push([gx, gz, sc, false]);
+        registerTree(gx, gz);
+      }
+    }
+    // Ornamental hillside shrubs dotting the foreground lawns of Sanatorium Geolog & Sanatorium Gelati
+    for (const [sx, sz, sc] of [
+      [-212.0, 224.0, 0.95], [-192.0, 226.0, 0.88], [-178.0, 210.0, 1.02], [-226.0, 214.0, 0.92],
+      [-406.0, 234.0, 1.00], [-388.0, 244.0, 0.92], [-348.0, 232.0, 0.96], [-332.0, 216.0, 0.94],
+      [-368.0, 248.0, 0.86], [-200.0, 206.0, 0.82],
+    ]) {
+      if (isClearOfAllDrivableRoads(sx, sz, 3.0) && isClearOfBuildings(sx, sz, 2.4) && isClearOfFootways(sx, sz, 1.8)) {
+        shrubPositions.push([sx, sz, sc]);
+      }
+    }
+
+    // Lush framing broadleaf/cedar backdrop safely SW behind the Cold Lake SW promenade benches (`964526329` SW lawn)
+    for (const d of [20, 42, 68, 92]) {
+      const ptBack = pointOnRoad(964526329, d, -1, 13.5);
+      if (
+        ptBack &&
+        canPlaceTreeAt(ptBack.x, ptBack.z, 8.5) &&
+        isClearOfAllDrivableRoads(ptBack.x, ptBack.z, 3.5) &&
+        isClearOfBuildings(ptBack.x, ptBack.z, 3.0) &&
+        isClearOfProtectedZones(ptBack.x, ptBack.z, 3.0) &&
+        isClearOfFootways(ptBack.x, ptBack.z, 3.0)
+      ) {
+        broadleafPositions.push([ptBack.x, ptBack.z, 1.12, false]);
+        registerTree(ptBack.x, ptBack.z);
+      }
+    }
+  }
+
+  // Precompute Cold Lake SW promenade (`964526329`) sightline segments so NO tree trunk crowds the stone lakeside promenade (`4B`)!
+  const coldLakePromSegs = footwaySegs.filter((s) => s.roadId === 964526329);
+  function isClearOfColdLakePromenadeVista(x, z) {
+    if (mf.coldLake?.viewingPlatform && Math.hypot(x - mf.coldLake.viewingPlatform.x, z - mf.coldLake.viewingPlatform.z) < 19.0) {
+      return false;
+    }
+    for (let i = 0; i < coldLakePromSegs.length; i++) {
+      const s = coldLakePromSegs[i];
+      if (x < s.minX - 11 || x > s.maxX + 11 || z < s.minZ - 11 || z > s.maxZ + 11) continue;
+      const proj = THREE.MathUtils.clamp((x - s.x0) * s.dx + (z - s.z0) * s.dz, 0, s.len);
+      const px = s.x0 + s.dx * proj;
+      const pz = s.z0 + s.dz * proj;
+      const d = Math.hypot(x - px, z - pz);
+      if (d < 8.8) return false;
+      // Keep the entire lake-facing NE side of SW promenade `964526329` wide open for panoramic emerald lake views!
+      const nx = -s.dz, nz = s.dx;
+      const sideDot = (x - px) * nx + (z - pz) * nz;
+      if (sideDot > 0 && d < 16.5) return false;
+    }
+    return true;
+  }
+
+  // Keep 26 May Stadium NE LED Scoreboard (`(568.7, -132.6)`) & pitch sightline (`3E`) 100% free of occluding trees!
+  function isClearOfStadiumScoreboard(x, z) {
+    if (Math.hypot(x - 568.7, z - (-132.6)) < 20.0) return false;
+    if (Math.hypot(x - 586.0, z - (-143.0)) < 17.5) return false;
+    return true;
+  }
+
+  // Final bulletproof clearance guard on every single tree list
+  // (ZERO trees inside drivable roads, Cold Lake, Stadium pitches/track/scoreboard, SW promenade vista, or Mertskhali courtyard!)
+  const isTreePosSafe = ([x, z]) =>
+    isClearOfAllDrivableRoads(x, z, 1.05) &&
+    isClearOfProtectedZones(x, z, 1.8) &&
+    isClearOfStadiumScoreboard(x, z) &&
+    isClearOfColdLakePromenadeVista(x, z);
+  const safeCypress = cypressPositions.filter(isTreePosSafe);
+  const safeCedar = cedarPositions.filter(isTreePosSafe);
+  const safePine = pinePositions.filter(isTreePosSafe);
+  const safePalm = palmPositions.filter(isTreePosSafe);
+  const safeBroadleaf = broadleafPositions.filter(isTreePosSafe);
+  const safeWillow = willowPositions.filter((p) => isTreePosSafe(p) && isClearOfColdLakeWater(p[0], p[1], 2.6));
 
   // --- Photorealistic Instanced Botanical Mesh Builders (ZERO Icosahedron Blobs!) ---
   // Each species renders in just 1 leaf InstancedMesh + 1 bark/branch InstancedMesh!
@@ -4044,9 +4779,75 @@ export function buildPropsAndLife(worldData, terrain, roadsApi, landmarksApi, qu
     root.add(pTrunks, pFronds);
   }
 
+  // E2. Colchis Lakeside Weeping Willows (Arching trunk + cascading drooping willow foliage curtains ringing Cold Lake!)
+  if (safeWillow.length > 0) {
+    const wTrunkGeo = buildBranchingTrunkGeo(
+      4.4,
+      0.38,
+      0.18,
+      [
+        { startY: 3.1, len: 2.35, rStart: 0.14, rEnd: 0.032, yaw: 0.3, pitch: 0.42, droop: 0.38 },
+        { startY: 3.3, len: 2.45, rStart: 0.135, rEnd: 0.030, yaw: 1.55, pitch: 0.48, droop: 0.40 },
+        { startY: 3.5, len: 2.30, rStart: 0.13, rEnd: 0.028, yaw: 2.85, pitch: 0.44, droop: 0.38 },
+        { startY: 3.7, len: 2.25, rStart: 0.125, rEnd: 0.028, yaw: 4.15, pitch: 0.46, droop: 0.36 },
+        { startY: 3.9, len: 2.10, rStart: 0.115, rEnd: 0.026, yaw: 5.35, pitch: 0.52, droop: 0.34 },
+      ],
+      trunkSides,
+      { yStart: -0.45, rootFlare: 0.38, bendX: 0.18, bendZ: -0.10, tileH: 2.0 }
+    );
+    const wTrunks = new THREE.InstancedMesh(wTrunkGeo, barkDeciduousMat, safeWillow.length);
+    wTrunks.castShadow = true;
+    wTrunks.receiveShadow = true;
+
+    // Cascading weeping willow dome + hanging outer curtain lobes draping softly toward the water's edge!
+    const wCanopyGeo = buildLeafCardCanopyGeo(
+      [
+        { ox: 0.0, oy: 6.1, oz: 0.0, rx: 2.65, ry: 1.45, rz: 2.65, aoBase: 0.56, count: 12, wScale: 1.05, hScale: 1.35 },
+        { ox: 2.25, oy: 4.15, oz: 0.65, rx: 1.35, ry: 2.35, rz: 1.35, aoBase: 0.52, count: 10, wScale: 0.85, hScale: 1.55 },
+        { ox: -2.20, oy: 4.05, oz: 0.85, rx: 1.35, ry: 2.35, rz: 1.35, aoBase: 0.52, count: 10, wScale: 0.85, hScale: 1.55 },
+        { ox: 0.85, oy: 4.20, oz: -2.20, rx: 1.35, ry: 2.30, rz: 1.35, aoBase: 0.54, count: 10, wScale: 0.85, hScale: 1.55 },
+        { ox: -1.10, oy: 4.10, oz: -2.05, rx: 1.35, ry: 2.30, rz: 1.35, aoBase: 0.54, count: 10, wScale: 0.85, hScale: 1.55 },
+        { ox: 0.15, oy: 4.30, oz: 2.25, rx: 1.35, ry: 2.25, rz: 1.35, aoBase: 0.54, count: 10, wScale: 0.85, hScale: 1.55 },
+      ],
+      10,
+      2.05,
+      2.65,
+      44.7,
+      { tiltBias: 'droop', minYClamp: 0.95 }
+    );
+    const wCanopy = new THREE.InstancedMesh(wCanopyGeo, broadleafFoliage.mat, safeWillow.length);
+    wCanopy.customDepthMaterial = broadleafFoliage.depthMat;
+    wCanopy.castShadow = true;
+    wCanopy.receiveShadow = true;
+
+    // Warm sunlit chartreuse-emerald weeping willow foliage hues matching Cold Lake photos
+    const wPal = [
+      new THREE.Color('#eef7d0'),
+      new THREE.Color('#e4f2c6'),
+      new THREE.Color('#f4fad8'),
+      new THREE.Color('#dcecc2'),
+    ];
+    safeWillow.forEach(([x, z, s], idx) => {
+      const y = terrain.getHeight(x, z);
+      dummy.position.set(x, y - 0.15, z);
+      dummy.rotation.set(0, seededRand(idx * 19.3) * Math.PI * 2, 0);
+      dummy.scale.set(s, s * (0.94 + seededRand(idx * 11.7) * 0.22), s);
+      dummy.updateMatrix();
+      wTrunks.setMatrixAt(idx, dummy.matrix);
+      wCanopy.setMatrixAt(idx, dummy.matrix);
+      wCanopy.setColorAt(idx, wPal[idx % wPal.length]);
+      treeShadowSpots.push([x, z, 4.4 * s]);
+    });
+    root.add(wTrunks, wCanopy);
+  }
+
   // F. Alpha-Cutout Backyard Garden Shrubs & Bushes (16 arched broadleaf cards per bush!)
   const validShrubs = shrubPositions.filter(
-    ([x, z]) => isClearOfBuildings(x, z, 1.4) && isClearOfAllDrivableRoads(x, z, 1.2) && isClearOfForecourts(x, z)
+    ([x, z]) =>
+      isClearOfBuildings(x, z, 1.4) &&
+      isClearOfAllDrivableRoads(x, z, 1.2) &&
+      isClearOfProtectedZones(x, z, 1.8) &&
+      isClearOfForecourts(x, z)
   );
   if (validShrubs.length > 0) {
     const shGeo = buildLeafCardCanopyGeo(
@@ -4253,8 +5054,10 @@ export function buildPropsAndLife(worldData, terrain, roadsApi, landmarksApi, qu
   const runWestS = addPoleRun(100741351, 1, 248, 456, 26.0, 1.90, 'wood');
   const runWestN = addPoleRun(100741351, -1, 254, 444, 62.0, 2.35, 'concrete');
 
-  // Akaki Tsereteli St (100739452) starting strictly past the 11.5m Tsereteli junction clearance (`d >= 16`)!
+  // Akaki Tsereteli St North (100739452) starting strictly past the 11.5m Tsereteli junction clearance (`d >= 16`)!
   const runTsereteli = addPoleRun(100739452, 1, 16, 66, 24.0, 2.05, 'concrete');
+  // South-to-Mid Akaki Tsereteli St (100741293) East verge (cleanly outside Old Univermag forecourt & junctions)
+  const runTsereteliSouth = addPoleRun(100741293, -1, 30, 326, 32.0, 2.15, 'concrete');
 
   // Helper to push a catenary wire chain between two 3D points
   function addCatenaryWire(ax, ay, az, bx, by, bz, sagM = 0.55, radius = 0.018, steps = 8) {
@@ -4364,10 +5167,15 @@ export function buildPropsAndLife(worldData, terrain, roadsApi, landmarksApi, qu
     cPoleGeo.translate(0, 4.3, 0);
     const wPoleGeo = new THREE.CylinderGeometry(0.11, 0.16, 8.4, 7);
     wPoleGeo.translate(0, 4.2, 0);
-    const crossGeo = new THREE.BoxGeometry(1.55, 0.09, 0.09);
-    crossGeo.translate(0, 8.05, 0);
-    const cross2Geo = new THREE.BoxGeometry(1.2, 0.08, 0.08);
-    cross2Geo.translate(0, 7.55, 0);
+    const tmpCross = new THREE.Group();
+    const crDummy = new THREE.MeshBasicMaterial();
+    const mC1 = new THREE.Mesh(new THREE.BoxGeometry(1.55, 0.09, 0.09), crDummy);
+    mC1.position.y = 8.05;
+    const mC2 = new THREE.Mesh(new THREE.BoxGeometry(1.2, 0.08, 0.08), crDummy);
+    mC2.position.y = 7.55;
+    tmpCross.add(mC1, mC2);
+    mergeStaticGroupByMaterial(tmpCross);
+    const combinedCrossGeo = tmpCross.children[0].geometry;
 
     if (concretePoles.length > 0) {
       const cIm = new THREE.InstancedMesh(cPoleGeo, concreteMat, concretePoles.length);
@@ -4394,8 +5202,7 @@ export function buildPropsAndLife(worldData, terrain, roadsApi, landmarksApi, qu
       root.add(wIm);
     }
 
-    const cr1Im = new THREE.InstancedMesh(crossGeo, galvMat, allPoles.length);
-    const cr2Im = new THREE.InstancedMesh(cross2Geo, galvMat, allPoles.length);
+    const crIm = new THREE.InstancedMesh(combinedCrossGeo, galvMat, allPoles.length);
     const insGeo = new THREE.CylinderGeometry(0.045, 0.055, 0.14, 6);
     const insIm = new THREE.InstancedMesh(insGeo, insulatorMat, allPoles.length * 4);
 
@@ -4408,8 +5215,7 @@ export function buildPropsAndLife(worldData, terrain, roadsApi, landmarksApi, qu
       dummy.rotation.set(0, p.ang, 0);
       dummy.scale.set(1, 1, 1);
       dummy.updateMatrix();
-      cr1Im.setMatrixAt(idx, dummy.matrix);
-      cr2Im.setMatrixAt(idx, dummy.matrix);
+      crIm.setMatrixAt(idx, dummy.matrix);
 
       for (const lat of [-0.62, -0.22, 0.22, 0.62]) {
         dummy.position.set(p.x + p.nx * lat, p.y + 8.02, p.z + p.nz * lat);
@@ -4421,7 +5227,7 @@ export function buildPropsAndLife(worldData, terrain, roadsApi, landmarksApi, qu
       if (p.hasWhiteBand) whiteBandPoles.push(p);
       if (p.hasMeterBox) meterPoles.push(p);
     });
-    root.add(cr1Im, cr2Im, insIm);
+    root.add(crIm, insIm);
 
     if (whiteBandPoles.length > 0) {
       const wbGeo = new THREE.CylinderGeometry(0.165, 0.175, 0.72, 8);
@@ -4453,7 +5259,7 @@ export function buildPropsAndLife(worldData, terrain, roadsApi, landmarksApi, qu
   }
 
   const mergedCables = buildMergedCableMesh(cableChains, cableSolidMat);
-  if (mergedCables) root.add(mergedCables);
+  if (mergedCables) wallsGroup.add(mergedCables);
 
   // 3B. Iconic Georgian Yellow Overhead Gas Pipe Arches (flush behind the new walls/sidewalks!)
   const gasGroup = new THREE.Group();
@@ -4492,7 +5298,6 @@ export function buildPropsAndLife(worldData, terrain, roadsApi, landmarksApi, qu
       addYellowGasArch(pt.x, pt.z, Math.atan2(-pt.nx, -pt.nz), ga.span, ga.h);
     }
   }
-  root.add(gasGroup);
 
   // 3C. Galvanized Curved-Arm LED Streetlamps & Twin-Head Y-Arm Bazaar Lamps (strictly clear of ALL drivable roads & tucked at outer sidewalk edge!)
   function isClearOfPoles(x, z, minD = 4.2) {
@@ -4538,9 +5343,28 @@ export function buildPropsAndLife(worldData, terrain, roadsApi, landmarksApi, qu
     if (!isClearOfPoles(lx, lz, 4.2) || !isClearOfLamps(lx, lz, 22.0)) continue;
     // Keep Khinkali House+ entrance (SV-29) completely unobstructed
     if (Math.hypot(lx - 63.0, lz - (-77.2)) < 7.0) continue;
-    if (lampSpots.length < 110) {
+    if (lampSpots.length < 220) {
       const ang = Math.atan2(-nx * side, -nz * side);
       lampSpots.push({ x: lx, z: lz, y: terrain.getHeight(lx, lz), ang });
+    }
+  }
+
+  // Dedicated rhythmic streetlamps along South-to-Mid Akaki Tsereteli St (`100741293`) & Stadium Otia Ioseliani St (`100738401`)
+  for (const [rId, dStart, dEnd, stepM] of [
+    [100741293, 28, 336, 28],
+    [100738401, 24, 318, 30],
+    [1229975341, 18, 190, 32],
+  ]) {
+    let toggle = 0;
+    for (let d = dStart; d <= dEnd; d += stepM) {
+      const side = toggle++ % 2 === 0 ? 1 : -1;
+      const r = roadsById.get(rId);
+      const pt = pointOnRoad(rId, d, side, (r?.widthM || 8.0) * 0.5 + 2.05);
+      if (!pt) continue;
+      if (!isClearOfAllDrivableRoads(pt.x, pt.z, 1.05) || !isClearOfBuildings(pt.x, pt.z, 1.1)) continue;
+      if (!isClearOfExclusionAreas(pt.x, pt.z, 0.9) || !isClearOfProtectedZones(pt.x, pt.z, 1.2)) continue;
+      if (!isClearOfPoles(pt.x, pt.z, 3.8) || !isClearOfLamps(pt.x, pt.z, 20.0)) continue;
+      lampSpots.push({ x: pt.x, z: pt.z, y: pt.y, ang: Math.atan2(-pt.nx, -pt.nz) });
     }
   }
 
@@ -4595,8 +5419,7 @@ export function buildPropsAndLife(worldData, terrain, roadsApi, landmarksApi, qu
           ivGrp.add(bloom);
         }
       }
-      mergeStaticGroupByMaterial(ivGrp);
-      root.add(ivGrp);
+      wallsGroup.add(ivGrp);
     }
   }
 
@@ -4879,15 +5702,20 @@ export function buildPropsAndLife(worldData, terrain, roadsApi, landmarksApi, qu
   addRoadSign(-167.8, -167.6, 1.15, 'noentry');         // Market Hall SW flank red No-Entry sign (sv_53!)
   addRoadSign(193.5, 261.5, -1.55, 'noentry');          // Rustaveli St South verge past Park Hotel dumpsters (sv_03!)
 
-  mergeStaticGroupByMaterial(signalsSignsGroup);
-  root.add(signalsSignsGroup);
-
   // =========================================================================
   // 4. AUTHENTIC TSKALTUBO SIDEWALK PROPS & STREET FURNITURE
   //    (Batched via shared vertex-colored materials for lean draw-call budget!)
   // =========================================================================
   const furnitureGroup = new THREE.Group();
   furnitureGroup.name = 'tskaltubo-street-furniture';
+  const kioskWindowGlassMat = new THREE.MeshPhysicalMaterial({
+    color: '#112028',
+    roughness: 0.08,
+    metalness: 0.1,
+    clearcoat: 1.0,
+    clearcoatRoughness: 0.05,
+    envMapIntensity: 1.65,
+  });
 
   // 4A. Red Flower & Press Kiosk Umbrella beside Clean House East walkway (SV-41 left — facing NNW toward Avaliani St!)
   {
@@ -4903,17 +5731,7 @@ export function buildPropsAndLife(worldData, terrain, roadsApi, landmarksApi, qu
       const kiosk = new THREE.Mesh(new THREE.BoxGeometry(2.2, 2.35, 1.5), concreteMat);
       kiosk.position.set(0.0, 1.18, -1.65);
       kiosk.castShadow = true;
-      const kGlass = new THREE.Mesh(
-        new THREE.PlaneGeometry(1.5, 0.96),
-        new THREE.MeshPhysicalMaterial({
-          color: '#112028',
-          roughness: 0.08,
-          metalness: 0.1,
-          clearcoat: 1.0,
-          clearcoatRoughness: 0.05,
-          envMapIntensity: 1.65,
-        })
-      );
+      const kGlass = new THREE.Mesh(new THREE.PlaneGeometry(1.5, 0.96), kioskWindowGlassMat);
       kGlass.position.set(0.0, 1.4, -0.89);
       const pressTex = textures.makeCustomSignTexture
         ? textures.makeCustomSignTexture({ w: 256, h: 64, bg: '#5a6368', fg: '#f2f0ea', topText: 'პრესა · PRESS', topSize: 28 })
@@ -5140,7 +5958,627 @@ export function buildPropsAndLife(worldData, terrain, roadsApi, landmarksApi, qu
     furnitureGroup.add(sg);
   });
 
-  root.add(furnitureGroup);
+  // 4G. Cream Shopping Gallery Curbed Stone Tree-Pits & Akaki Tsereteli Sidewalk Benches
+  for (const [px, pz] of tsereteliTreePits) {
+    const py = terrain.getHeight(px, pz) + 0.14;
+    const pitG = new THREE.Group();
+    pitG.position.set(px, py, pz);
+    const sz = 2.05;
+    for (const [ox, oz, w, d] of [
+      [0, -sz * 0.5, sz + 0.24, 0.22],
+      [0, sz * 0.5, sz + 0.24, 0.22],
+      [-sz * 0.5, 0, 0.22, sz],
+      [sz * 0.5, 0, 0.22, sz],
+    ]) {
+      const curb = new THREE.Mesh(new THREE.BoxGeometry(w, 0.26, d), limestoneWallMat);
+      curb.position.set(ox, 0.12, oz);
+      curb.receiveShadow = true;
+      pitG.add(curb);
+    }
+    furnitureGroup.add(pitG);
+  }
+  for (const [bx, bz, ang] of [
+    [-59.2, -71.8, Math.PI * 0.5],
+    [-59.2, -83.5, Math.PI * 0.5],
+    [-59.2, -95.0, Math.PI * 0.5],
+    [-64.5, -214.0, 0.08],
+    [-89.0, -212.5, 0.08],
+  ]) {
+    addSidewalkBench(bx, bz, ang);
+  }
+  const htBench1 = pointOnRoad(100741293, 98.0, -1, 6.4);
+  const htBench2 = pointOnRoad(100741293, 148.0, -1, 6.4);
+  if (htBench1) addSidewalkBench(htBench1.x, htBench1.z, Math.atan2(htBench1.nx, htBench1.nz));
+  if (htBench2) addSidewalkBench(htBench2.x, htBench2.z, Math.atan2(htBench2.nx, htBench2.nz));
+
+  // Shared helper: Café umbrella + round dining table + slender dark wrought-iron chairs
+  const cafeUmbConeGeo = new THREE.ConeGeometry(1.72, 0.52, 8);
+  const cafeUmbValanceGeo = new THREE.CylinderGeometry(1.70, 1.72, 0.20, 8, 1, true);
+  const cafeTableTopGeo = new THREE.CylinderGeometry(0.56, 0.56, 0.05, 10);
+  const cafeTableLegGeo = new THREE.CylinderGeometry(0.04, 0.05, 0.74, 6);
+  const cafeChairSeatGeo = new THREE.BoxGeometry(0.42, 0.05, 0.42);
+  const cafeChairBackGeo = new THREE.BoxGeometry(0.42, 0.44, 0.045);
+
+  function addCafeUmbrellaSet(x, z, canopyHex, valanceHex, tableHex = '#f2efe8', chairCount = 3, customY = null) {
+    const y = customY !== null ? customY : terrain.getHeight(x, z) + 0.22;
+    const cg = new THREE.Group();
+    cg.position.set(x, y, z);
+
+    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.036, 0.042, 2.52, 6), darkIronMat);
+    pole.position.y = 1.26;
+    const canopy = makeTintedMesh(cafeUmbConeGeo, canopyHex, sharedFurnitureDoubleMat);
+    canopy.position.y = 2.66;
+    canopy.castShadow = true;
+    const valance = makeTintedMesh(cafeUmbValanceGeo, valanceHex, sharedFurnitureDoubleMat);
+    valance.position.y = 2.32;
+    cg.add(pole, canopy, valance);
+
+    // Round cafe dining table
+    const tLeg = new THREE.Mesh(cafeTableLegGeo, darkIronMat);
+    tLeg.position.set(0.32, 0.37, 0.26);
+    const tBase = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.30, 0.04, 8), darkIronMat);
+    tBase.position.set(0.32, 0.02, 0.26);
+    const tTop = makeTintedMesh(cafeTableTopGeo, tableHex);
+    tTop.position.set(0.32, 0.76, 0.26);
+    tTop.castShadow = true;
+    cg.add(tLeg, tBase, tTop);
+
+    for (let c = 0; c < chairCount; c++) {
+      const a = (c / chairCount) * Math.PI * 2 + 0.5;
+      const cx = 0.32 + Math.cos(a) * 0.78;
+      const cz = 0.26 + Math.sin(a) * 0.78;
+      const ch = new THREE.Group();
+      ch.position.set(cx, 0, cz);
+      ch.rotation.y = -a - Math.PI * 0.5;
+      const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.16, 0.44, 4), darkIronMat);
+      leg.position.y = 0.22;
+      const seat = new THREE.Mesh(cafeChairSeatGeo, darkIronMat);
+      seat.position.y = 0.46;
+      const back = new THREE.Mesh(cafeChairBackGeo, darkIronMat);
+      back.position.set(0, 0.70, -0.19);
+      ch.add(leg, seat, back);
+      cg.add(ch);
+    }
+    furnitureGroup.add(cg);
+  }
+
+  // 4H. `ჩვენი ქალაქი` (`42.3285, 42.5988`): Blue-and-white outdoor cafe umbrellas flanked cleanly clear of the 2F gold lettering (`1E`)!
+  for (const [ux, uz] of [
+    [-52.4, -2.6],
+    [-52.2, 8.6],
+  ]) {
+    if (isClearOfAllDrivableRoads(ux, uz, 1.4) && isClearOfBuildings(ux, uz, 1.4)) {
+      addCafeUmbrellaSet(ux, uz, '#1f62bc', '#f4f6fa', '#40342c', 4);
+    }
+  }
+
+  // 4I. Dark-Timber Coffee Drive `TUPINAMBA` Kiosk + Colorful Umbrella just North of Old Univermag (`42.3286, 42.5991` -> `(-33.5, -22.5)`)
+  {
+    const kx = -33.5, kz = -22.5;
+    if (isClearOfAllDrivableRoads(kx, kz, 1.4) && isClearOfBuildings(kx, kz, 2.0)) {
+      const ky = terrain.getHeight(kx, kz) + 0.16;
+      const tg = new THREE.Group();
+      tg.position.set(kx, ky, kz);
+      tg.rotation.y = -1.35; // Faces WSW toward Akaki Tsereteli St & Old Univermag approach
+
+      const darkTimberMat = new THREE.MeshStandardMaterial({
+        map: folTex.barkDeciduous,
+        normalMap: folTex.barkDeciduousNormal,
+        normalScale: new THREE.Vector2(0.45, 0.45),
+        color: '#2c1e16',
+        roughness: 0.78,
+      });
+
+      // Dark-timber rectangular kiosk body + overhanging flat fascia roof
+      const body = new THREE.Mesh(new THREE.BoxGeometry(4.6, 2.65, 2.35), darkTimberMat);
+      body.position.y = 1.32;
+      body.castShadow = true;
+      body.receiveShadow = true;
+      const roof = new THREE.Mesh(new THREE.BoxGeometry(5.15, 0.36, 2.95), darkTimberMat);
+      roof.position.set(0, 2.78, 0.14);
+      roof.castShadow = true;
+      const trim = new THREE.Mesh(new THREE.BoxGeometry(5.2, 0.07, 3.0), darkIronMat);
+      trim.position.set(0, 2.98, 0.14);
+
+      // Wrap-around serving window (reusing shared kioskWindowGlassMat!) + wooden counter shelf
+      const winF = new THREE.Mesh(new THREE.PlaneGeometry(3.75, 1.15), kioskWindowGlassMat);
+      winF.position.set(0, 1.68, 1.19);
+      const winL = new THREE.Mesh(new THREE.PlaneGeometry(1.65, 1.15), kioskWindowGlassMat);
+      winL.rotation.y = -Math.PI * 0.5;
+      winL.position.set(-2.32, 1.68, 0);
+      const counter = new THREE.Mesh(new THREE.BoxGeometry(3.85, 0.09, 0.42), benchWoodMat);
+      counter.position.set(0, 1.08, 1.32);
+
+      // Crisp illuminated COFFEE DRIVE • TUPINAMBA fascia sign
+      const tupiTex = makeCanvasTex(512, 96, (ctx, w, h) => {
+        ctx.fillStyle = '#1b130e';
+        ctx.fillRect(0, 0, w, h);
+        ctx.strokeStyle = '#e58e26';
+        ctx.lineWidth = 4;
+        ctx.strokeRect(4, 4, w - 8, h - 8);
+        ctx.fillStyle = '#f5a638';
+        ctx.font = 'bold 26px "Plus Jakarta Sans", sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText('COFFEE DRIVE', w * 0.5, h * 0.30);
+        ctx.fillStyle = '#fff5e4';
+        ctx.font = 'bold 34px "Plus Jakarta Sans", sans-serif';
+        ctx.fillText('TUPINAMBA', w * 0.5, h * 0.70);
+      });
+      const tupiSignMat = new THREE.MeshStandardMaterial({
+        map: tupiTex,
+        emissiveMap: tupiTex,
+        emissive: '#f5b056',
+        emissiveIntensity: 0.32,
+        roughness: 0.45,
+      });
+      const signF = new THREE.Mesh(new THREE.PlaneGeometry(3.6, 0.58), tupiSignMat);
+      signF.position.set(0, 2.74, 1.63);
+      const signS = new THREE.Mesh(new THREE.PlaneGeometry(2.1, 0.46), tupiSignMat);
+      signS.rotation.y = -Math.PI * 0.5;
+      signS.position.set(-2.59, 2.74, 0.14);
+
+      tg.add(body, roof, trim, winF, winL, counter, signF, signS);
+      furnitureGroup.add(tg);
+
+      // Vibrant colorful orange-and-white patio umbrella & seating right beside the kiosk (SV `step_165_shot_2`!)
+      if (isClearOfAllDrivableRoads(-36.4, -24.5, 1.4)) {
+        addCafeUmbrellaSet(-36.4, -24.5, '#ea7820', '#fff7ea', '#3a2c24', 3);
+      }
+      // 4 bright orange-white drive-through bollards along the side lane curb
+      for (let c = 0; c < 4; c++) {
+        const cx = -38.4 + c * 2.2;
+        const cz = -20.2 - c * 0.55;
+        if (!isClearOfAllDrivableRoads(cx, cz, 0.9)) continue;
+        const cy = terrain.getHeight(cx, cz) + 0.18;
+        const cone = makeTintedMesh(new THREE.CylinderGeometry(0.055, 0.12, 0.62, 6), '#e85a1c');
+        cone.position.set(cx, cy + 0.31, cz);
+        const stripe = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.085, 0.14, 6), whiteBandMat);
+        stripe.position.set(cx, cy + 0.44, cz);
+        furnitureGroup.add(cone, stripe);
+      }
+    }
+  }
+
+  // 4J. 26 May Stadium Streetscape Props:
+  //     - 3 Tall White Flagpoles w/ Georgian National & FC Samgurali Club Flags (batched into 1 shared atlas draw call!)
+  //     - NE Chain-Link Entrance Gate (`42.33002, 42.60622`)
+  //     - 4 Main FIFA Pitch Corner Flags + SW Cobblestone Plaza Benches
+  const stadiumFlagGroup = new THREE.Group();
+  stadiumFlagGroup.name = 'stadium-26may-hero-props';
+  {
+    const makeWavingFlagGeo = (w = 2.05, h = 1.28, vMin = 0, vMax = 1) => {
+      const geo = new THREE.PlaneGeometry(w, h, 8, 2);
+      const pos = geo.attributes.position;
+      const uv = geo.attributes.uv;
+      for (let i = 0; i < pos.count; i++) {
+        const lx = pos.getX(i);
+        const u = (lx + w * 0.5) / w; // 0 at pole -> 1 at fly tip
+        const wave = Math.sin(u * Math.PI * 2.15) * 0.16 * u;
+        pos.setZ(i, wave);
+        uv.setY(i, vMin + uv.getY(i) * (vMax - vMin));
+      }
+      geo.translate(w * 0.5, 0, 0);
+      geo.computeVertexNormals();
+      return geo;
+    };
+
+    // Single 3-band flag atlas (`1` draw call for all 3 flags!)
+    // Canvas Y=0..160 (top, UV v=2/3..1): Georgia Five-Cross
+    // Canvas Y=160..320 (mid, UV v=1/3..2/3): FC Samgurali
+    // Canvas Y=320..480 (bot, UV v=0..1/3): Tskaltubo Municipal/Club
+    const flagAtlasTex = makeCanvasTex(256, 480, (ctx, w) => {
+      const bh = 160;
+      // Band 0 (top): National Flag of Georgia
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(0, 0, w, bh);
+      ctx.fillStyle = '#da1a22';
+      ctx.fillRect(w * 0.43, 0, w * 0.14, bh);
+      ctx.fillRect(0, bh * 0.39, w, bh * 0.22);
+      for (const [qx, qy] of [[0.21, 0.19], [0.79, 0.19], [0.21, 0.81], [0.79, 0.81]]) {
+        const cx = w * qx, cy = bh * qy;
+        ctx.fillRect(cx - 12, cy - 3.5, 24, 7);
+        ctx.fillRect(cx - 3.5, cy - 12, 7, 24);
+      }
+      // Band 1 (middle): FC Samgurali Club Flag
+      ctx.fillStyle = '#1554b8';
+      ctx.fillRect(0, bh, w, bh);
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(0, bh + bh * 0.32, w, bh * 0.36);
+      ctx.fillStyle = '#e8b62a';
+      ctx.beginPath();
+      ctx.arc(w * 0.5, bh + bh * 0.5, 28, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#1554b8';
+      ctx.font = 'bold 18px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('FC', w * 0.5, bh + bh * 0.5);
+      // Band 2 (bottom): Tskaltubo Municipal/Club Flag
+      ctx.fillStyle = '#1c7c66';
+      ctx.fillRect(0, bh * 2, w, bh);
+      ctx.fillStyle = '#f4f0e4';
+      ctx.fillRect(0, bh * 2 + bh * 0.38, w, bh * 0.24);
+      ctx.fillStyle = '#dfab3b';
+      ctx.beginPath();
+      ctx.arc(w * 0.5, bh * 2 + bh * 0.5, 24, 0, Math.PI * 2);
+      ctx.fill();
+    });
+    const sharedFlagMat = new THREE.MeshStandardMaterial({ map: flagAtlasTex, roughness: 0.65, side: THREE.DoubleSide });
+    const flagSpecs = [
+      { x: 471.8, z: -91.6, h: 10.6, vMin: 1 / 3 + 0.01, vMax: 2 / 3 - 0.01 }, // Left: FC Samgurali
+      { x: 474.5, z: -94.0, h: 11.8, vMin: 2 / 3 + 0.01, vMax: 0.99 },         // Center (tallest): National Flag of Georgia
+      { x: 477.2, z: -96.4, h: 10.6, vMin: 0.01, vMax: 1 / 3 - 0.01 },         // Right: Tskaltubo Municipal/Club
+    ];
+    for (const fp of flagSpecs) {
+      if (!isClearOfBuildings(fp.x, fp.z, 1.5)) continue;
+      const fy = terrain.getHeight(fp.x, fp.z);
+      const fg = new THREE.Group();
+      fg.position.set(fp.x, fy, fp.z);
+      const plinth = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.52, 0.56, 8), concreteMat);
+      plinth.position.y = 0.28;
+      const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.105, fp.h, 8), whiteBandMat);
+      mast.position.y = 0.45 + fp.h * 0.5;
+      mast.castShadow = true;
+      const finial = makeTintedMesh(new THREE.SphereGeometry(0.14, 8, 7), '#e6b83c');
+      finial.position.y = 0.45 + fp.h + 0.1;
+      const cloth = new THREE.Mesh(makeWavingFlagGeo(2.05, 1.28, fp.vMin, fp.vMax), sharedFlagMat);
+      cloth.position.set(0.06, 0.45 + fp.h - 0.72, 0);
+      cloth.rotation.y = 0.55;
+      cloth.castShadow = true;
+      fg.add(plinth, mast, finial, cloth);
+      stadiumFlagGroup.add(fg);
+    }
+
+    // NE Chain-Link Entrance Gate (`42.33002, 42.60622` -> `x=545.64, z=-168.84`)
+    {
+      const gx = 545.64, gz = -168.84;
+      const gy = terrain.getHeight(gx, gz);
+      const gateGrp = new THREE.Group();
+      gateGrp.position.set(gx, gy, gz);
+      gateGrp.rotation.y = 0.72; // Aligned perpendicular to the NE stadium entry footpath!
+
+      const chainLinkTex = makeAlphaCanvasTex(128, 128, (ctx, w, h) => {
+        ctx.strokeStyle = 'rgba(185, 196, 202, 0.92)';
+        ctx.lineWidth = 3;
+        for (let i = -h; i < w + h; i += 16) {
+          ctx.beginPath(); ctx.moveTo(i, 0); ctx.lineTo(i + h, h); ctx.stroke();
+          ctx.beginPath(); ctx.moveTo(i + h, 0); ctx.lineTo(i, h); ctx.stroke();
+        }
+      }, { repeat: true, isColor: true });
+      chainLinkTex.repeat.set(3, 2);
+      const chainLinkMat = new THREE.MeshStandardMaterial({
+        map: chainLinkTex,
+        alphaTest: 0.25,
+        transparent: true,
+        side: THREE.DoubleSide,
+        roughness: 0.48,
+        metalness: 0.55,
+      });
+
+      const gateW = 6.2;
+      const gateH = 3.5;
+      for (const sgn of [-1, 1]) {
+        const pier = new THREE.Mesh(new THREE.BoxGeometry(0.55, gateH + 0.3, 0.55), concreteMat);
+        pier.position.set(sgn * (gateW * 0.5 + 0.28), gateH * 0.5, 0);
+        pier.castShadow = true;
+        gateGrp.add(pier);
+
+        // Open double chain-link gate leaves swung welcomingly inward so cyclists can ride right through!
+        const leafGrp = new THREE.Group();
+        leafGrp.position.set(sgn * (gateW * 0.5), 0, 0);
+        leafGrp.rotation.y = sgn * -1.22; // Swung wide open inward
+        const leafW = 2.65;
+        const leafH = 2.25;
+        const frameTop = new THREE.Mesh(new THREE.BoxGeometry(leafW, 0.06, 0.06), galvMat);
+        frameTop.position.set(-sgn * leafW * 0.5, leafH, 0);
+        const frameBot = new THREE.Mesh(new THREE.BoxGeometry(leafW, 0.06, 0.06), galvMat);
+        frameBot.position.set(-sgn * leafW * 0.5, 0.14, 0);
+        const frameEnd = new THREE.Mesh(new THREE.BoxGeometry(0.06, leafH, 0.06), galvMat);
+        frameEnd.position.set(-sgn * leafW, leafH * 0.5 + 0.05, 0);
+        const meshPane = new THREE.Mesh(new THREE.PlaneGeometry(leafW - 0.08, leafH - 0.16), chainLinkMat);
+        meshPane.position.set(-sgn * leafW * 0.5, leafH * 0.5 + 0.05, 0);
+        leafGrp.add(frameTop, frameBot, frameEnd, meshPane);
+        gateGrp.add(leafGrp);
+      }
+      // Overhead steel entrance gantry beam + bilingual stadium sign
+      const beam = new THREE.Mesh(new THREE.BoxGeometry(gateW + 0.8, 0.18, 0.18), galvMat);
+      beam.position.set(0, gateH, 0);
+      const stSignTex = makeCanvasTex(512, 96, (ctx, w, h) => {
+        ctx.fillStyle = '#14448f';
+        ctx.fillRect(0, 0, w, h);
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 4;
+        ctx.strokeRect(4, 4, w - 8, h - 8);
+        ctx.fillStyle = '#ffffff';
+        ctx.font = 'bold 26px "Noto Sans Georgian", sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText('26 მაისის სახელობის სტადიონი', w * 0.5, h * 0.34);
+        ctx.fillStyle = '#f2d36b';
+        ctx.font = 'bold 22px "Plus Jakarta Sans", sans-serif';
+        ctx.fillText('26 MAY STADIUM · FC SAMGURALI', w * 0.5, h * 0.72);
+      });
+      const stSignMat = new THREE.MeshStandardMaterial({ map: stSignTex, roughness: 0.52 });
+      const signFront = new THREE.Mesh(new THREE.PlaneGeometry(4.4, 0.74), stSignMat);
+      signFront.position.set(0, gateH + 0.44, 0.11);
+      const signBack = new THREE.Mesh(new THREE.PlaneGeometry(4.4, 0.74), stSignMat);
+      signBack.rotation.y = Math.PI;
+      signBack.position.set(0, gateH + 0.44, -0.11);
+      const signFrame = new THREE.Mesh(new THREE.BoxGeometry(4.52, 0.84, 0.18), galvMat);
+      signFrame.position.set(0, gateH + 0.44, 0);
+      gateGrp.add(beam, signFrame, signFront, signBack);
+      stadiumFlagGroup.add(gateGrp);
+    }
+
+    // 4 Corner Flags on Main FIFA Pitch (`mf.stadium26May.mainPitch.pts`)
+    if (mf.stadium26May?.mainPitch?.pts && mf.stadium26May.mainPitch.pts.length >= 8) {
+      const mp = mf.stadium26May.mainPitch;
+      const pts = mp.pts;
+      const pitchY = (mp.elev ?? 98.2) - (worldData.baseElev ?? 98.0) + 0.04;
+      const cFlagPoleGeo = new THREE.CylinderGeometry(0.022, 0.024, 1.65, 6);
+      const cFlagClothGeo = new THREE.PlaneGeometry(0.46, 0.34);
+      for (let i = 0; i < 4; i++) {
+        const cx = pts[i * 2], cz = pts[i * 2 + 1];
+        // Inset 0.45m toward pitch center so corner flag stands right on the painted touchline corner
+        const dx = mp.x - cx, dz = mp.z - cz;
+        const dL = Math.hypot(dx, dz) || 1;
+        const fx = cx + (dx / dL) * 0.45;
+        const fz = cz + (dz / dL) * 0.45;
+        const pole = new THREE.Mesh(cFlagPoleGeo, whiteBandMat);
+        pole.position.set(fx, pitchY + 0.82, fz);
+        const pennant = makeTintedMesh(cFlagClothGeo, i % 2 === 0 ? '#e02c24' : '#f2c422', sharedFurnitureDoubleMat);
+        pennant.position.set(fx + 0.22, pitchY + 1.46, fz);
+        pennant.rotation.y = 0.55;
+        furnitureGroup.add(pole, pennant);
+      }
+    }
+
+    // Stadium SW Cobblestone Plaza Benches
+    for (const [bx, bz, ang] of [
+      [414.5, 66.5, -0.15],
+      [426.5, 65.5, -0.12],
+      [444.5, 58.0, 0.55],
+      [452.0, 48.0, 0.72],
+    ]) {
+      addSidewalkBench(bx, bz, ang);
+    }
+  }
+
+  // 4K. Cold Lake / Tsivi Tba Lakeside Park Promenade Props (`964526329`, `viewingPlatform`, `964526324`):
+  //     - Precast Concrete Bench/Planter Blocks spaced evenly along the SW stone-tile lakeside promenade
+  //     - Short Black Cylindrical Bollard Lights (`InstancedMesh`, synced to `setNightFactor()`)
+  const bollardLensMat = new THREE.MeshStandardMaterial({
+    color: '#fff6de',
+    emissive: '#ffe09c',
+    emissiveIntensity: 0.42,
+    roughness: 0.18,
+  });
+  const bollardPositions = [];
+  {
+    const promSamples = sampleRoadWay(964526329, 8.8);
+    for (let i = 0; i < promSamples.length; i++) {
+      const s = promSamples[i];
+      if (s.dist > 112) continue;
+      // Place short black cylindrical bollard light along the lake-facing (NE) edge of the stone promenade
+      const bx = s.x + s.nx * 1.95;
+      const bz = s.z + s.nz * 1.95;
+      if (isClearOfColdLakeWater(bx, bz, 1.0) && isClearOfAllDrivableRoads(bx, bz, 1.0)) {
+        bollardPositions.push([bx, terrain.getHeight(bx, bz), bz, s.angle]);
+      }
+
+      // Place sleek precast architectural concrete bench/planter blocks along the park-lawn (SW) edge every ~17.5m
+      if (i % 2 === 1) {
+        const px = s.x - s.nx * 2.55;
+        const pz = s.z - s.nz * 2.55;
+        if (isClearOfAllDrivableRoads(px, pz, 1.2) && isClearOfColdLakeWater(px, pz, 2.0)) {
+          const py = terrain.getHeight(px, pz) + 0.08;
+          const bGrp = new THREE.Group();
+          bGrp.position.set(px, py, pz);
+          bGrp.rotation.y = Math.atan2(s.nx, s.nz); // Faces NE across the promenade toward Cold Lake!
+          // Solid architectural precast light-grey concrete bench block + warm hardwood seat slats
+          const block = new THREE.Mesh(new THREE.BoxGeometry(2.35, 0.48, 0.66), concreteMat);
+          block.position.y = 0.24;
+          block.castShadow = true;
+          block.receiveShadow = true;
+          const slat = new THREE.Mesh(new THREE.BoxGeometry(2.25, 0.06, 0.56), benchWoodMat);
+          slat.position.y = 0.50;
+          // Flanking square precast concrete planter cube with lush ornamental green boxwood bush
+          const planter = new THREE.Mesh(new THREE.BoxGeometry(0.72, 0.54, 0.72), concreteMat);
+          planter.position.set(1.58, 0.27, 0);
+          planter.castShadow = true;
+          const soil = new THREE.Mesh(new THREE.BoxGeometry(0.58, 0.06, 0.58), darkIronMat);
+          soil.position.set(1.58, 0.53, 0);
+          const bush = new THREE.Mesh(vineArchClusterGeo, ivyFoliage.mat);
+          bush.customDepthMaterial = ivyFoliage.depthMat;
+          bush.position.set(1.58, 0.74, 0);
+          bush.scale.set(0.95, 0.92, 0.95);
+          bush.castShadow = true;
+          bush.receiveShadow = true;
+          bGrp.add(block, slat, planter, soil, bush);
+          furnitureGroup.add(bGrp);
+        }
+      }
+    }
+
+    // 4 short black cylindrical bollard lights framing the Cold Lake SW Viewing Platform (`42.32970, 42.60722`)
+    if (mf.coldLake?.viewingPlatform) {
+      const vp = mf.coldLake.viewingPlatform;
+      for (const [ox, oz] of [
+        [-4.8, 3.8],
+        [4.8, 3.8],
+        [-5.2, -3.2],
+        [5.2, -3.2],
+      ]) {
+        const vx = vp.x + ox, vz = vp.z + oz;
+        bollardPositions.push([vx, terrain.getHeight(vx, vz) + 0.06, vz, 0.65]);
+      }
+    }
+
+    // Classic lakeside benches along Eastern Footway (`964526324`) & North Shore Path (`100742988`)
+    for (const [rId, dists, side] of [
+      [964526324, [45, 95, 145, 195], 1],
+      [100742988, [45, 165], -1],
+    ]) {
+      for (const d of dists) {
+        const pt = pointOnRoad(rId, d, side, 2.35);
+        if (pt && isClearOfColdLakeWater(pt.x, pt.z, 2.0) && isClearOfAllDrivableRoads(pt.x, pt.z, 1.2)) {
+          addSidewalkBench(pt.x, pt.z, Math.atan2(-pt.nx, -pt.nz));
+        }
+      }
+    }
+
+    if (bollardPositions.length > 0) {
+      // Combine bollard body + cap (both darkIronMat) into 1 InstancedMesh!
+      const tmpBoll = new THREE.Group();
+      const bDummy = new THREE.MeshBasicMaterial();
+      const mb1 = new THREE.Mesh(new THREE.CylinderGeometry(0.095, 0.105, 0.58, 10), bDummy);
+      mb1.position.y = 0.29;
+      const mb2 = new THREE.Mesh(new THREE.CylinderGeometry(0.10, 0.10, 0.05, 10), bDummy);
+      mb2.position.y = 0.60;
+      tmpBoll.add(mb1, mb2);
+      mergeStaticGroupByMaterial(tmpBoll);
+      const bBodyCapGeo = tmpBoll.children[0].geometry;
+
+      const bLensGeo = new THREE.CylinderGeometry(0.088, 0.088, 0.14, 10);
+      bLensGeo.translate(0, 0.44, 0);
+
+      const bBodyIm = new THREE.InstancedMesh(bBodyCapGeo, darkIronMat, bollardPositions.length);
+      bBodyIm.castShadow = true;
+      const bLensIm = new THREE.InstancedMesh(bLensGeo, bollardLensMat, bollardPositions.length);
+      bollardPositions.forEach(([x, y, z, ang], idx) => {
+        dummy.position.set(x, y, z);
+        dummy.rotation.set(0, ang, 0);
+        dummy.scale.set(1, 1, 1);
+        dummy.updateMatrix();
+        bBodyIm.setMatrixAt(idx, dummy.matrix);
+        bLensIm.setMatrixAt(idx, dummy.matrix);
+      });
+      root.add(bBodyIm, bLensIm);
+    }
+  }
+
+  // 4L. Restaurant Lakeside Terrace Props (`42.33116, 42.60850` -> cobblestone terrace fronting `way/652975812` + over-water pier deck):
+  //     - White canvas patio dining umbrellas & coastal-teal accents + café tables & wrought-iron chairs
+  //     - Warm golden festoon string lights strung cleanly above the cobblestone lakeside terrace!
+  const festoonBulbMat = new THREE.MeshStandardMaterial({
+    color: '#fff4d4',
+    emissive: '#ffbd4a',
+    emissiveIntensity: 0.72,
+    roughness: 0.16,
+  });
+  {
+    const lr = mf.coldLake?.lakesideRestaurant;
+    if (lr) {
+      // Cobblestone terrace directly south of Restaurant Lakeside facade (`z = -287..-280`, `x = 716..739`)
+      const terraceUmbrellas = [
+        [719.2, -284.2, '#f7f4ec', '#e8e2d4', '#f8f6f0'],
+        [724.4, -284.5, '#f7f4ec', '#e8e2d4', '#f8f6f0'],
+        [729.6, -284.8, '#58828d', '#e8ecee', '#f8f6f0'],
+        [734.8, -284.6, '#f7f4ec', '#e8e2d4', '#f8f6f0'],
+        [721.8, -281.2, '#f7f4ec', '#e8e2d4', '#f8f6f0'],
+        [732.2, -281.6, '#58828d', '#e8ecee', '#f8f6f0'],
+      ];
+      for (const [ux, uz, cCol, vCol, tCol] of terraceUmbrellas) {
+        if (isClearOfBuildings(ux, uz, 1.4) && isClearOfColdLakeWater(ux, uz, 0.8)) {
+          addCafeUmbrellaSet(ux, uz, cCol, vCol, tCol, 4);
+        }
+      }
+
+      // Over-water triangular pier dining deck tables (`42.33106, 42.60842` -> `(731.5, -264.5)`, `(734.0, -261.8)`)
+      const pierDeckY = (mf.coldLake?.renderWaterElevM ?? 99.64) - (worldData.baseElev ?? 98.0) + 0.56;
+      for (const [px, pz] of [
+        [731.2, -264.2],
+        [734.4, -261.6],
+      ]) {
+        const tg = new THREE.Group();
+        tg.position.set(px, pierDeckY, pz);
+        const tLeg = new THREE.Mesh(cafeTableLegGeo, darkIronMat);
+        tLeg.position.y = 0.37;
+        const tTop = makeTintedMesh(cafeTableTopGeo, '#f8f6f0');
+        tTop.position.y = 0.76;
+        tg.add(tLeg, tTop);
+        for (let c = 0; c < 4; c++) {
+          const a = (c / 4) * Math.PI * 2 + 0.4;
+          const ch = new THREE.Group();
+          ch.position.set(Math.cos(a) * 0.78, 0, Math.sin(a) * 0.78);
+          ch.rotation.y = -a - Math.PI * 0.5;
+          const seat = new THREE.Mesh(cafeChairSeatGeo, darkIronMat);
+          seat.position.y = 0.46;
+          const back = new THREE.Mesh(cafeChairBackGeo, darkIronMat);
+          back.position.set(0, 0.70, -0.19);
+          ch.add(seat, back);
+          tg.add(ch);
+        }
+        furnitureGroup.add(tg);
+      }
+
+      // Warm golden festoon string lights draped cleanly across Restaurant Lakeside cobblestone terrace!
+      const postPts = [
+        [716.2, -286.8],
+        [726.8, -287.4],
+        [738.0, -287.8],
+        [716.8, -279.6],
+        [727.4, -280.0],
+        [737.6, -280.5],
+      ];
+      const postAnchors = postPts.map(([px, pz]) => {
+        const py = terrain.getHeight(px, pz) + 0.14;
+        const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.042, 0.055, 4.1, 6), darkIronMat);
+        pole.position.set(px, py + 2.05, pz);
+        pole.castShadow = true;
+        furnitureGroup.add(pole);
+        return new THREE.Vector3(px, py + 4.02, pz);
+      });
+
+      const festoonChains = [];
+      const festoonBulbPts = [];
+      const spanPairs = [
+        [0, 3], [1, 4], [2, 5], // North-South across terrace
+        [3, 4], [4, 5],         // Lakeside front edge
+        [0, 4], [1, 5], [2, 4], // Festive diagonal crisscross!
+      ];
+      for (const [ia, ib] of spanPairs) {
+        const a = postAnchors[ia];
+        const b = postAnchors[ib];
+        const pts = [];
+        const steps = 10;
+        const sagM = 0.46;
+        for (let s = 0; s <= steps; s++) {
+          const t = s / steps;
+          const sag = 4 * t * (1 - t) * sagM;
+          const p = new THREE.Vector3(
+            a.x + (b.x - a.x) * t,
+            a.y + (b.y - a.y) * t - sag,
+            a.z + (b.z - a.z) * t
+          );
+          pts.push(p);
+          if (s > 0 && s < steps) {
+            festoonBulbPts.push([p.x, p.y - 0.075, p.z]);
+          }
+        }
+        festoonChains.push({ pts, radius: 0.012 });
+      }
+      const festoonWireMesh = buildMergedCableMesh(festoonChains, cableSolidMat);
+      if (festoonWireMesh) {
+        festoonWireMesh.name = 'lakeside-terrace-festoon-wires';
+        furnitureGroup.add(festoonWireMesh);
+      }
+      if (festoonBulbPts.length > 0) {
+        const bulbGeo = new THREE.SphereGeometry(0.058, 7, 6);
+        const bulbIm = new THREE.InstancedMesh(bulbGeo, festoonBulbMat, festoonBulbPts.length);
+        bulbIm.name = 'lakeside-terrace-festoon-bulbs';
+        festoonBulbPts.forEach(([bx, by, bz], idx) => {
+          dummy.position.set(bx, by, bz);
+          dummy.rotation.set(0, 0, 0);
+          dummy.scale.set(1, 1.15, 1);
+          dummy.updateMatrix();
+          bulbIm.setMatrixAt(idx, dummy.matrix);
+        });
+        root.add(bulbIm);
+      }
+    }
+  }
 
   // =========================================================================
   // 5. SCULPTED CLEARCOAT PARKED GEORGIAN VEHICLES + GROUND CONTACT SHADOWS
@@ -5509,20 +6947,46 @@ export function buildPropsAndLife(worldData, terrain, roadsApi, landmarksApi, qu
     if (Math.hypot(x - 120.24, z - 203.67) < 14) return null;
 
     const veh = makeVehicle(color, type);
-    const yOff = onCurb ? 0.24 : 0.23;
+    const isBig = type === 'marshrutka' || type === 'van';
+    const wZ = isBig ? 1.65 : 1.38;
+    const wX = isBig ? 0.92 : 0.82;
+    const bumperZ = isBig ? 2.75 : 2.18;
+    const yOff = onCurb ? 0.24 : 0.22;
     const sR = Math.sin(rotY);
     const cR = Math.cos(rotY);
+
+    // Sample all 4 wheel contact points on the DEM + center + front/rear bumper overhangs
     const yCenter = terrain.getHeight(x, z);
-    const yFront = terrain.getHeight(x + sR * 1.4, z + cR * 1.4);
-    const yRear = terrain.getHeight(x - sR * 1.4, z - cR * 1.4);
-    const yRight = terrain.getHeight(x + cR * 0.85, z - sR * 0.85);
-    const yLeft = terrain.getHeight(x - cR * 0.85, z + sR * 0.85);
-    const ySeat = Math.max(yCenter, 0.5 * (yFront + yRear), 0.5 * (yRight + yLeft)) + yOff;
+    const yFL = terrain.getHeight(x + sR * wZ + cR * wX, z + cR * wZ - sR * wX);
+    const yFR = terrain.getHeight(x + sR * wZ - cR * wX, z + cR * wZ + sR * wX);
+    const yRL = terrain.getHeight(x - sR * wZ + cR * wX, z - cR * wZ - sR * wX);
+    const yRR = terrain.getHeight(x - sR * wZ - cR * wX, z - cR * wZ + sR * wX);
+    const yAvg = 0.25 * (yFL + yFR + yRL + yRR);
+    const yFront = 0.5 * (yFL + yFR);
+    const yRear = 0.5 * (yRL + yRR);
+    const yPosX = 0.5 * (yFL + yRL);
+    const yNegX = 0.5 * (yFR + yRR);
+
+    const pitch = THREE.MathUtils.clamp(-Math.atan2(yFront - yRear, wZ * 2), -0.26, 0.26);
+    const roll = THREE.MathUtils.clamp(Math.atan2(yPosX - yNegX, wX * 2), -0.20, 0.20);
+
+    // Ensure convex ground cresting under center or front/rear bumper overhangs never clips the hull
+    const yBumpF = terrain.getHeight(x + sR * bumperZ, z + cR * bumperZ);
+    const yBumpR = terrain.getHeight(x - sR * bumperZ, z - cR * bumperZ);
+    const predF = yAvg - Math.sin(pitch) * bumperZ;
+    const predR = yAvg + Math.sin(pitch) * bumperZ;
+    const extraClear = THREE.MathUtils.clamp(
+      Math.max(0, yCenter - yAvg, yBumpF - predF - 0.14, yBumpR - predR - 0.14),
+      0,
+      0.16
+    );
+    const ySeat = yAvg + yOff + extraClear;
+
     veh.position.set(x, ySeat, z);
     veh.rotation.order = 'YXZ';
     veh.rotation.y = rotY;
-    veh.rotation.x = THREE.MathUtils.clamp(-Math.atan2(yFront - yRear, 2.8), -0.14, 0.14);
-    veh.rotation.z = THREE.MathUtils.clamp(Math.atan2(yRight - yLeft, 1.7), -0.10, 0.10);
+    veh.rotation.x = pitch;
+    veh.rotation.z = roll;
     carsGroup.add(veh);
     return { x, z };
   }
@@ -5671,14 +7135,75 @@ export function buildPropsAndLife(worldData, terrain, roadsApi, landmarksApi, qu
     if (pt) placeVehicleAt(pt.x, pt.z, pt.angle + Math.PI, col, kind, { onCurb: true });
   }
 
-  mergeStaticGroupByMaterial(wallsGroup);
-  mergeStaticGroupByMaterial(gasGroup);
-  mergeStaticGroupByMaterial(furnitureGroup);
+  // 5l. Shopping Mall Mertskhali / Old Univermag Paved Forecourt (`relation/3999286`, cleanly parallel inside forecourt apron, 100% clear of raised Tsereteli sidewalk!)
+  if (mf.mertskhaliMall?.frontEdge) {
+    const fe = mf.mertskhaliMall.frontEdge;
+    const tx = fe.nz, tz = -fe.nx;
+    const parRot = Math.atan2(tx, tz); // Parallel along colonnade & Tsereteli St so zero front bumpers overhang the raised sidewalk curb!
+    for (const [u, v, rotOff, col, kind] of [
+      [-19.5, 2.95, 0.0, '#f2f2ee', 'marshrutka'],    // White Mercedes Sprinter matching SV `step_165_shot_2`!
+      [-9.5, 2.95, Math.PI, '#c4c9cd', 'sedan'],      // Silver sedan
+      [0.5, 2.95, 0.0, '#283038', 'suv'],             // Dark charcoal SUV
+      [10.5, 2.95, Math.PI, '#d6dade', 'hatchback'],  // Silver compact
+    ]) {
+      const vx = fe.x + tx * u + fe.nx * v;
+      const vz = fe.z + tz * u + fe.nz * v;
+      if (isClearOfAllDrivableRoads(vx, vz, 1.5)) {
+        placeVehicleAt(vx, vz, parRot + rotOff, col, kind);
+      }
+    }
+  }
+
+  // 5m. Cream Shopping Gallery Plaza & Mertskhali Tower / Hotel Nikala Flagstone Plaza (cleanly parallel & clear of street curbs!)
+  for (const [vx, vz, rot, col, kind] of [
+    [-56.0, -71.5, 0.04, '#2a2e34', 'suv'],        // Cream Gallery dark crossover (`step_184_shot_1`!)
+    [-56.0, -83.5, 0.04, '#4c5258', 'hatchback'],  // Cream Gallery dark grey hatchback
+    [-68.0, -217.6, 1.44, '#eef0ec', 'sedan'],     // Mertskhali / Nikala flagstone plaza white sedan (parallel to Nikala!)
+    [-74.5, -216.8, 1.44, '#2b323a', 'suv'],       // Mertskhali / Nikala flagstone plaza black SUV
+    [-81.0, -215.8, -1.70, '#c6cacd', 'taxi'],     // Mertskhali / Nikala yellow-top taxi
+  ]) {
+    if (isClearOfAllDrivableRoads(vx, vz, 1.4)) {
+      placeVehicleAt(vx, vz, rot, col, kind);
+    }
+  }
+
+  // 5n. 26 May Stadium SW Cobblestone Plaza (strictly off access road `957766429`!)
+  for (const [vx, vz, rot, col, kind] of [
+    [412.0, 60.0, 0.14, '#f2f3ef', 'marshrutka'], // FC Samgurali team/fan Sprinter van
+    [418.0, 59.0, 0.14, '#244b86', 'sedan'],      // Royal-blue sedan
+    [425.0, 58.0, 0.14, '#c4c8cc', 'suv'],        // Silver crossover SUV
+    [431.5, 56.8, 0.14, '#2b2f34', 'hatchback'],  // Dark hatchback
+  ]) {
+    if (isClearOfAllDrivableRoads(vx, vz, 1.1)) {
+      placeVehicleAt(vx, vz, rot, col, kind);
+    }
+  }
+
+  // 5o. Cold Lake SW Parking Plaza (`mf.coldLake.parkingPlaza`, strictly off service drive `964526328` & out of lake!)
+  for (const [vx, vz, rot, col, kind] of [
+    [663.5, -87.5, -0.68, '#d4d8dc', 'sedan'],
+    [669.0, -84.2, -0.68, '#283648', 'suv'],
+    [671.0, -93.8, -0.68, '#f0efea', 'hatchback'],
+    [676.0, -90.2, -0.68, '#5c6468', 'sedan'],
+  ]) {
+    if (isClearOfAllDrivableRoads(vx, vz, 1.2) && isClearOfColdLakeWater(vx, vz, 2.5)) {
+      placeVehicleAt(vx, vz, rot, col, kind);
+    }
+  }
+
+  // Unified static prop batching across walls, gas arches, signs, stadium props, furniture & cables -> eliminates ~24 duplicate material draw calls!
+  const staticPropsGroup = new THREE.Group();
+  staticPropsGroup.name = 'tskaltubo-static-props-merged';
+  staticPropsGroup.add(wallsGroup, gasGroup, signalsSignsGroup, stadiumFlagGroup, furnitureGroup);
+  mergeStaticGroupByMaterial(staticPropsGroup);
+  root.add(staticPropsGroup);
+
   mergeStaticGroupByMaterial(carsGroup);
   root.add(carsGroup);
 
   // =========================================================================
-  // 6. STROLLING GEORGIAN LOCALS & MARKET SHOPPERS (Strictly on sidewalks & park paths!)
+  // 6. STROLLING GEORGIAN LOCALS, STADIUM FANS & LAKESIDE STROLLERS
+  //    (Strictly on sidewalks, park paths & lakeside promenades!)
   // =========================================================================
   const chatterLines = [
     '“Gamarjoba! Fine day for a ride past Magnolia and the Central Park Gates!”',
@@ -5687,7 +7212,11 @@ export function buildPropsAndLife(worldData, terrain, roadsApi, landmarksApi, qu
     '“Ring that bell again, friend!”',
     '“Fresh Imeretian sulguni and peaches under the Market’s glass arch!”',
     '“Marshrutka to Kutaisi leaves from Bus Station Butano every 15 minutes!”',
-    '“Look up at the Soviet Argonauts relief on the Old Univermag wall.”',
+    '“Look inside Shopping Mall Mertskhali’s courtyard fountain on Tsereteli St!”',
+    '“Grab an iced espresso at Coffee Drive Tupinamba by the Old Univermag!”',
+    '“FC Samgurali plays at 26 May Stadium — look at those brick-red grandstands!”',
+    '“Wait until dusk when the golden festoon lights glow at Restaurant Lakeside!”',
+    '“Tsivi Tba is like emerald glass beneath the weeping willows today.”',
     '“Stop by Bakery Sesili on Lado Avaliani St for hot shotis puri!”',
     '“The golden colonnade of Shakhtiori glows at sunset.”',
     '“Watch the traffic light countdown at Avaliani junction!”',
@@ -5699,6 +7228,53 @@ export function buildPropsAndLife(worldData, terrain, roadsApi, landmarksApi, qu
   const pedestrians = [];
   const pedGroup = new THREE.Group();
   pedGroup.name = 'articulated-georgian-pedestrians';
+
+  const pushPedestrian = (s, sideOff, seedIdx, customLine = null) => {
+    const nx = -s.dz, nz = s.dx;
+    const midX = (s.x0 + s.x1) * 0.5 + nx * sideOff;
+    const midZ = (s.z0 + s.z1) * 0.5 + nz * sideOff;
+    if (!isClearOfBuildings(midX, midZ, 0.9)) return false;
+    if (!s.bridge && !isClearOfColdLakeWater(midX, midZ, 0.6)) return false;
+    if (s.bucketKey !== 'parkPath' && !isClearOfAllDrivableRoads(midX, midZ, 0.75)) return false;
+    pedestrians.push({
+      seg: s,
+      sideOff,
+      t: 0.12 + seededRand(seedIdx * 19.1) * 0.76,
+      dir: seedIdx % 2 === 0 ? 1 : -1,
+      speed: (1.05 + seededRand(seedIdx * 7.7) * 0.42) / Math.max(8, s.len),
+      phase: seededRand(seedIdx * 5.3) * Math.PI * 2,
+      hScale: 0.94 + seededRand(seedIdx * 11.7) * 0.13,
+      shirtColor: new THREE.Color(shirtColors[seedIdx % shirtColors.length]),
+      trouserColor: new THREE.Color(trouserColors[seedIdx % trouserColors.length]),
+      hairColor: new THREE.Color(hairColors[seedIdx % hairColors.length]),
+      line: customLine || chatterLines[seedIdx % chatterLines.length],
+      spokeAt: -99,
+    });
+    return true;
+  };
+
+  // Dedicated district strollers on Akaki Tsereteli St, 26 May Stadium walkways & Cold Lake promenades!
+  const featuredWalkerRoadIds = [
+    { ids: new Set([100741293, 100739452]), count: quality === 'low' ? 4 : 8, line: '“Look inside Shopping Mall Mertskhali’s courtyard fountain on Tsereteli St!”' },
+    { ids: new Set([957766433, 100738401]), count: quality === 'low' ? 3 : 6, line: '“FC Samgurali plays at 26 May Stadium — look at those brick-red grandstands!”' },
+    { ids: new Set([964526329, 964526324, 100742988]), count: quality === 'low' ? 5 : 10, line: '“Tsivi Tba is like emerald glass beneath the weeping willows today.”' },
+  ];
+  let pedSeed = 500;
+  for (const fw of featuredWalkerRoadIds) {
+    const fSegs = segs.filter((s) => !s.bridge && s.len >= 4.0 && fw.ids.has(Number(s.roadId)));
+    if (fSegs.length === 0) continue;
+    let added = 0;
+    for (let attempt = 0; attempt < fw.count * 4 && added < fw.count; attempt++) {
+      pedSeed++;
+      const s = fSegs[Math.floor(seededRand(pedSeed * 37.1) * fSegs.length)];
+      const sideSign = pedSeed % 2 === 0 ? 1 : -1;
+      const sideOff =
+        s.bucketKey === 'parkPath'
+          ? sideSign * Math.min(0.65, (s.widthM || 2.4) * 0.28)
+          : sideSign * ((s.widthM || 8.0) * 0.5 + 1.45);
+      if (pushPedestrian(s, sideOff, pedSeed, fw.line)) added++;
+    }
+  }
 
   const candidateSegs = segs.filter((s) => {
     if (s.bridge || s.len < 3.5) return false;
@@ -5712,7 +7288,7 @@ export function buildPropsAndLife(worldData, terrain, roadsApi, landmarksApi, qu
     return false;
   });
 
-  const pedCount = quality === 'low' ? 22 : 38;
+  const pedCount = quality === 'low' ? 24 : 42;
   for (let i = 0; i < pedCount && candidateSegs.length > 0; i++) {
     const s = candidateSegs[Math.floor(seededRand(i * 41.3 + 7) * candidateSegs.length)];
     const sideSign = i % 2 === 0 ? 1 : -1;
@@ -5720,26 +7296,7 @@ export function buildPropsAndLife(worldData, terrain, roadsApi, landmarksApi, qu
       s.bucketKey === 'parkPath'
         ? sideSign * Math.min(0.9, (s.widthM || 2.4) * 0.35)
         : sideSign * ((s.widthM || 7.5) * 0.5 + 1.35);
-    const nx = -s.dz, nz = s.dx;
-    const midX = (s.x0 + s.x1) * 0.5 + nx * sideOff;
-    const midZ = (s.z0 + s.z1) * 0.5 + nz * sideOff;
-    if (!isClearOfBuildings(midX, midZ, 1.0)) continue;
-    if (s.bucketKey !== 'parkPath' && !isClearOfAllDrivableRoads(midX, midZ, 0.85)) continue;
-
-    pedestrians.push({
-      seg: s,
-      sideOff,
-      t: 0.1 + seededRand(i * 19.1) * 0.8,
-      dir: i % 2 === 0 ? 1 : -1,
-      speed: (1.05 + seededRand(i * 7.7) * 0.45) / Math.max(8, s.len),
-      phase: seededRand(i * 5.3) * Math.PI * 2,
-      hScale: 0.94 + seededRand(i * 11.7) * 0.13,
-      shirtColor: new THREE.Color(shirtColors[i % shirtColors.length]),
-      trouserColor: new THREE.Color(trouserColors[i % trouserColors.length]),
-      hairColor: new THREE.Color(hairColors[i % hairColors.length]),
-      line: chatterLines[i % chatterLines.length],
-      spokeAt: -99,
-    });
+    pushPedestrian(s, sideOff, i);
   }
 
   // Ultra-lean 7-draw-call instanced articulated pedestrians (hair cap, tapered jacket/shirt, swinging arms, pants, shoes, contact shadow!)
@@ -5937,6 +7494,8 @@ export function buildPropsAndLife(worldData, terrain, roadsApi, landmarksApi, qu
     setSunDirection,
     setNightFactor(nightFactor) {
       lampHeadMat.emissiveIntensity = 0.1 + nightFactor * 2.5;
+      bollardLensMat.emissiveIntensity = 0.42 + nightFactor * 2.2;
+      festoonBulbMat.emissiveIntensity = 0.72 + nightFactor * 2.4;
     },
   };
 }

@@ -106,6 +106,31 @@ export class TskaltuboTerrain {
     const edgeDist = Math.hypot(dxOut, dzOut);
 
     if (edgeDist <= 0) {
+      // Recessed hillside terrace excavation for Cold Lake NE swimming pools (way/1172522389 & 1172522388):
+      // Uphill-only cut (Math.min) leaves the downhill lakeside footpath 100% untouched while preventing
+      // hillside grass from poking into the recessed pool decks or basins.
+      if (x > 822 && x < 898 && z > -298 && z < -238) {
+        let h = raw;
+        // Main NE Pool (way/1172522389, center 850.8, -264.6; downhill edge 5.80m -> cut 6.92m, deck 7.24m)
+        const d1 = Math.hypot(x - 850.8, z - -264.6);
+        if (d1 < 22.0) {
+          const basinT1 = THREE.MathUtils.smoothstep(d1, 9.2, 11.2);
+          const rimCut1 = THREE.MathUtils.lerp(5.72, 6.92, basinT1);
+          const outerT1 = THREE.MathUtils.smoothstep(d1, 15.6, 22.0);
+          const target1 = THREE.MathUtils.lerp(rimCut1, raw, outerT1);
+          h = Math.min(h, target1);
+        }
+        // Upper NE Pool (way/1172522388, center 870.8, -274.6; stepped terrace cut 8.24m, deck 8.56m)
+        const d2 = Math.hypot(x - 870.8, z - -274.6);
+        if (d2 < 19.0) {
+          const basinT2 = THREE.MathUtils.smoothstep(d2, 6.8, 8.6);
+          const rimCut2 = THREE.MathUtils.lerp(7.10, 8.24, basinT2);
+          const outerT2 = THREE.MathUtils.smoothstep(d2, 13.0, 19.0);
+          const target2 = THREE.MathUtils.lerp(rimCut2, raw, outerT2);
+          h = Math.min(h, target2);
+        }
+        return h;
+      }
       return raw;
     }
 
@@ -171,7 +196,7 @@ export class TskaltuboTerrain {
    * 3) ~380 instanced crossed-card foothill ridge tree silhouettes breaking distant skylines
    * 4) 240-segment jagged Greater Caucasus alpine mountain horizon with snow-line shading
    */
-  buildMesh(grassTexture, grassDetailMap = null, textures = null) {
+  buildMesh(grassTexture, grassDetailMap = null, textures = null, worldBounds = null) {
     // Slightly neutral/warm multiplier so photographic grass texture displays true June-daylight colors
     this._cBasin = new THREE.Color('#8fae7a');
     this._cMeadow = new THREE.Color('#97b380');
@@ -186,10 +211,11 @@ export class TskaltuboTerrain {
     const coreH = this.zSouth - this.zNorth;
     const coreCx = (this.xMin + this.xMax) * 0.5;
     const coreCz = (this.zNorth + this.zSouth) * 0.5;
-    const segsX = 200;
-    const segsZ = 180;
+    // Adaptive ~5.2m vertex spacing so hydro-flattened Cold Lake & level 26 May Stadium match DEM tightly
+    const segsX = Math.max(200, Math.min(340, Math.round(coreW / 5.2)));
+    const segsZ = Math.max(180, Math.min(240, Math.round(coreH / 5.2)));
 
-    // 1. Ultra-crisp 1:1 core DEM terrain mesh (~4.2m vertex spacing over the micro-zone)
+    // 1. Ultra-crisp 1:1 core DEM terrain mesh (~5.2m vertex spacing over the expanded city DEM)
     const coreGeo = new THREE.PlaneGeometry(coreW, coreH, segsX, segsZ);
     coreGeo.rotateX(-Math.PI / 2);
     coreGeo.translate(coreCx, 0, coreCz);
@@ -256,18 +282,18 @@ export class TskaltuboTerrain {
     coreMesh.name = 'tskaltubo-terrain-core';
     root.add(coreMesh);
 
-    // 2. Seamless outer Imeretian foothills ring stitched directly onto the core border
+    // 2. Seamless outer Imeretian foothills ring stitched directly onto the expanded core border
     const outerMesh = this._buildOuterFoothillsRing(mat, coreCx, coreCz, coreW * 0.5, coreH * 0.5, segsX, segsZ);
     root.add(outerMesh);
 
-    // 3. Instanced crossed-card foothill ridge tree silhouettes (~380 clusters breaking distant skylines)
-    const ridgeTrees = this._buildFoothillRidgeTrees(textures);
+    // 3. Instanced crossed-card foothill ridge tree silhouettes strictly outside playable/DEM bounds
+    const ridgeTrees = this._buildFoothillRidgeTrees(textures, worldBounds);
     if (ridgeTrees) {
       root.add(ridgeTrees);
     }
 
-    // 4. Distant Greater Caucasus mountain silhouette far to the north
-    const rangeGroup = this.buildCaucasusHorizon();
+    // 4. Distant Greater Caucasus mountain silhouette centered on expanded city bounds
+    const rangeGroup = this.buildCaucasusHorizon(coreCx, coreCz, Math.hypot(coreW * 0.5, coreH * 0.5));
     root.add(rangeGroup);
 
     return root;
@@ -637,18 +663,21 @@ export class TskaltuboTerrain {
   }
 
   /**
-   * Scatters ~1,015 densely clustered, overlapping multi-crowned Colchis woodland grove
-   * silhouettes (1 InstancedMesh, 4 tris/cluster, castShadow: false) along:
-   *  - Continuous 3-band outer foothill skyline ridges (10m..270m outside core DEM bounds)
-   *  - Strictly verified road-free & building-free elevated interior DEM rim pockets
-   *    (visible on SV-55 NNE, SV-56/61/62 SW & WNW skylines)
-   * Eliminates bare smooth hill crests and sparse lollipop trees with only 1 draw call.
+   * Scatters densely clustered, overlapping multi-crowned Colchis woodland grove
+   * silhouettes (1 InstancedMesh, 4 tris/cluster, castShadow: false) strictly OUTSIDE
+   * the expanded DEM & playable city bounds (never inside Cold Lake, 26 May Stadium,
+   * or any playable street/parcel), eliminating bare distant hill crests in 1 draw call.
    */
-  _buildFoothillRidgeTrees(textures) {
-    const cx = (this.xMin + this.xMax) * 0.5;
-    const cz = (this.zNorth + this.zSouth) * 0.5;
-    const halfW = (this.xMax - this.xMin) * 0.5;
-    const halfH = (this.zSouth - this.zNorth) * 0.5;
+  _buildFoothillRidgeTrees(textures, worldBounds = null) {
+    const exclXMin = Math.min(this.xMin, worldBounds?.xMin ?? this.xMin);
+    const exclXMax = Math.max(this.xMax, worldBounds?.xMax ?? this.xMax);
+    const exclZNorth = Math.min(this.zNorth, worldBounds?.zNorth ?? this.zNorth);
+    const exclZSouth = Math.max(this.zSouth, worldBounds?.zSouth ?? this.zSouth);
+
+    const cx = (exclXMin + exclXMax) * 0.5;
+    const cz = (exclZNorth + exclZSouth) * 0.5;
+    const halfW = (exclXMax - exclXMin) * 0.5;
+    const halfH = (exclZSouth - exclZNorth) * 0.5;
 
     let seed = 19260517;
     function rand() {
@@ -658,20 +687,55 @@ export class TskaltuboTerrain {
 
     const placements = [];
 
-    // Guard narrow road exit corridors crossing DEM border so zero groves ever encroach on outer roads
-    function isOnOuterRoadExit(x, z) {
-      if (x < -465 && z > -290 && z < -238) return true; // West Avaliani exit
-      if (z < -398 && x > -78 && x < -12) return true; // North Tsereteli exit
-      if (z > 398 && x > 12 && x < 72) return true; // South Rustaveli exit
-      if (x > 470 && z > 60 && z < 118) return true; // East Rustaveli exit
+    // Hard safety guard: never spawn inside playable bounds, DEM interior, Cold Lake, or 26 May Stadium
+    function isInsideForbiddenPlayableZone(x, z) {
+      if (x >= exclXMin - 4 && x <= exclXMax + 4 && z >= exclZNorth - 4 && z <= exclZSouth + 4) return true;
+      // Redundant explicit Cold Lake & 26 May Stadium protection envelopes
+      if (x >= 530 && x <= 925 && z >= -305 && z <= -45) return true;
+      if (x >= 380 && x <= 685 && z >= -195 && z <= 125) return true;
       return false;
     }
 
-    // 1. Continuous 3-row overlapping outer foothill forest skyline bands around the entire valley
+    // Guard road exit corridors crossing the expanded DEM border so zero groves encroach on outer roads
+    function isOnOuterRoadExit(x, z) {
+      // West border exits (x ~ -560): Zaalishvili, Ninoshvili, track/lane, Baratashvili
+      if (x < exclXMin + 15) {
+        if (z > -356 && z < -308) return true;
+        if (z > -198 && z < -152) return true;
+        if (z > -82 && z < 8) return true;
+        if (z > 212 && z < 294) return true;
+      }
+      // North border exits (z ~ -544): Khvamli/Qazbegi, Lortkipanidze, Shartava, Kavkasioni, Vazha Pshavela, Ioseliani
+      if (z < exclZNorth + 15) {
+        if (x > -250 && x < -126) return true;
+        if (x > -36 && x < 16) return true;
+        if (x > 230 && x < 276) return true;
+        if (x > 488 && x < 536) return true;
+        if (x > 596 && x < 724) return true;
+        if (x > 1050 && x < 1115) return true;
+      }
+      // East border exits (x ~ 1104): Deda Ena N/mid, Taqaishvili, Chabukiani
+      if (x > exclXMax - 15) {
+        if (z > -26 && z < 82) return true;
+        if (z > 218 && z < 268) return true;
+        if (z > 290 && z < 360) return true;
+        if (z > 400 && z < 454) return true;
+      }
+      // South border exits (z ~ 500): SW service, Rustaveli S, Chavchavadze, Deda Ena S
+      if (z > exclZSouth - 15) {
+        if (x > -396 && x < -348) return true;
+        if (x > -288 && x < -236) return true;
+        if (x > 512 && x < 562) return true;
+        if (x > 936 && x < 988) return true;
+      }
+      return false;
+    }
+
+    // Continuous 3-row overlapping outer foothill forest skyline bands around the expanded valley perimeter
     const outerBands = [
-      { distMin: 10, distMax: 52, count: 360, minSpacing: 13.5, scaleMult: 0.96 },
-      { distMin: 48, distMax: 135, count: 330, minSpacing: 17.5, scaleMult: 1.18 },
-      { distMin: 128, distMax: 270, count: 250, minSpacing: 23.0, scaleMult: 1.44 },
+      { distMin: 14, distMax: 58, count: 480, minSpacing: 14.0, scaleMult: 0.98 },
+      { distMin: 54, distMax: 145, count: 440, minSpacing: 18.0, scaleMult: 1.20 },
+      { distMin: 138, distMax: 290, count: 340, minSpacing: 23.5, scaleMult: 1.46 },
     ];
 
     for (const band of outerBands) {
@@ -694,6 +758,7 @@ export class TskaltuboTerrain {
         const distOut = band.distMin + rand() * (band.distMax - band.distMin);
         const x = bx + dx * distOut;
         const z = bz + dz * distOut;
+        if (isInsideForbiddenPlayableZone(x, z)) continue;
         if (isOnOuterRoadExit(x, z)) continue;
 
         const y = this.getHeight(x, z);
@@ -718,57 +783,6 @@ export class TskaltuboTerrain {
           h: (14.5 + rand() * 9.5) * band.scaleMult,
           yaw: rand() * Math.PI * 2,
           distOut,
-          tintIdx: rand(),
-        });
-        added++;
-      }
-    }
-
-    // 2. Verified road-free & building-free elevated rim hillside pockets inside DEM margins
-    //    (clothes the bare hillside crests visible directly on SV-55, SV-56, SV-61, SV-62!)
-    const rimPockets = [
-      // North hillside straight ahead in SV-55 (elev 121-130m, >=22m clear of all roads/buildings)
-      { xMin: -232, xMax: -152, zMin: -348, zMax: -298, count: 26, wMin: 20, wMax: 30, hMin: 12, hMax: 18 },
-      // Far-North ridge crest behind SV-55 (elev 125-134m, >=22m clear)
-      { xMin: -116, xMax: -52, zMin: -406, zMax: -374, count: 16, wMin: 22, wMax: 32, hMin: 13, hMax: 20 },
-      // NW hillside rim behind West Avaliani (elev 124-136m, >=22m clear)
-      { xMin: -470, xMax: -380, zMin: -406, zMax: -372, count: 22, wMin: 22, wMax: 32, hMin: 13, hMax: 20 },
-      // West ridge behind SV-61 / SV-62 (elev 122-135m, >=22m clear)
-      { xMin: -458, xMax: -404, zMin: -226, zMax: -190, count: 16, wMin: 19, wMax: 28, hMin: 12, hMax: 18 },
-      // SW hill crest directly behind SV-56 / SV-61 red house (elev 125-138m, >=22m clear)
-      { xMin: -468, xMax: -424, zMin: -118, zMax: -70, count: 16, wMin: 20, wMax: 29, hMin: 12, hMax: 18 },
-      // West-South hillside behind Tskaltubo west flank (elev 122-136m, >=22m clear)
-      { xMin: -468, xMax: -424, zMin: 88, zMax: 136, count: 14, wMin: 20, wMax: 30, hMin: 12, hMax: 19 },
-    ];
-
-    for (const pk of rimPockets) {
-      let added = 0;
-      const tries = pk.count * 6;
-      for (let t = 0; t < tries && added < pk.count; t++) {
-        const x = pk.xMin + rand() * (pk.xMax - pk.xMin);
-        const z = pk.zMin + rand() * (pk.zMax - pk.zMin);
-        const y = this.getHeight(x, z);
-        if (this.baseElev + y < 118.0) continue;
-
-        let tooClose = false;
-        for (let i = Math.max(0, placements.length - 60); i < placements.length; i++) {
-          const px = placements[i].x - x;
-          const pz = placements[i].z - z;
-          if (px * px + pz * pz < 11.5 * 11.5) {
-            tooClose = true;
-            break;
-          }
-        }
-        if (tooClose) continue;
-
-        placements.push({
-          x,
-          y: y - 2.8,
-          z,
-          w: pk.wMin + rand() * (pk.wMax - pk.wMin),
-          h: pk.hMin + rand() * (pk.hMax - pk.hMin),
-          yaw: rand() * Math.PI * 2,
-          distOut: 8,
           tintIdx: rand(),
         });
         added++;
@@ -915,7 +929,7 @@ export class TskaltuboTerrain {
 
     const ringCount = border.length;
     const radialSteps = 14;
-    const maxRadius = 2900;
+    const maxRadius = Math.max(2900, Math.hypot(halfW, halfH) + 2150);
 
     const verts = [];
     const uvs = [];
@@ -973,9 +987,9 @@ export class TskaltuboTerrain {
     return mesh;
   }
 
-  buildCaucasusHorizon() {
+  buildCaucasusHorizon(centerX = 0, centerZ = 0, coreDiagRadius = 800) {
     const group = new THREE.Group();
-    const radius = 3100;
+    const radius = Math.max(3200, coreDiagRadius + 2400);
     const segments = 240;
     const heights = [];
     const snowLines = [];
@@ -1033,8 +1047,8 @@ export class TskaltuboTerrain {
 
     for (let i = 0; i <= segments; i++) {
       const a = (i / segments) * Math.PI * 2;
-      const x = Math.cos(a) * radius;
-      const z = Math.sin(a) * radius;
+      const x = centerX + Math.cos(a) * radius;
+      const z = centerZ + Math.sin(a) * radius;
       const peakH = heights[i];
       const snowLine = snowLines[i];
       const shade = facetShade[i];

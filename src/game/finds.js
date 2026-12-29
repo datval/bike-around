@@ -1,14 +1,32 @@
 /**
- * Micro-neighborhoods and 24 Street-View-verified Tskaltubo "Finds"
+ * Neighborhoods and 33 Street-View-verified Tskaltubo "Finds"
  * (scavenger hunt + Anywhere dares) strictly anchored to real OSM & Street View
- * buildings and monuments inside the focused Magnolia -> Miner -> Avaliani -> Bazaar micro-zone.
+ * buildings and monuments across the full expanded Tskaltubo city map
+ * (Sanatorium Gelati & Bus Station Butano -> Magnolia -> Mertskhali -> Miner ->
+ *  26 May Stadium -> Cold Lake / Tsivi Tba).
  */
 export function getTskaltuboDistrict(x, z) {
+  // Cold Lake / Tsivi Tba basin, Lakeside Park promenade & Restaurant Lakeside
+  if (x >= 540 && z <= -55) {
+    return 'Cold Lake (Tsivi Tba)';
+  }
+  // 26 May Stadium (FC Samgurali), Otia Ioseliani St & Sanatorium Iveria hillside
+  if (x >= 355 && z < 115) {
+    return '26 May Stadium & Iveria';
+  }
+  // East Shota Rustaveli civic & hospitality corridor: Sports Centre, Hotel Argo & Tskaltubo Plaza
+  if (x >= 235 && z >= 115) {
+    return 'East Rustaveli & Sports Park';
+  }
+  // Western heritage slope: Transfiguration Church, Sanatorium Geolog & Sanatorium Gelati
+  if (x <= -110 && z >= 135) {
+    return 'Baratashvili & West Sanatoriums';
+  }
   // Southern hero entrance: Restaurant Magnolia, Park Hotel, Central Park Gates, Roundabout, Breeze-Block Hall & Neoclassical Row
   if (z >= 135) {
     return 'Magnolia & Rustaveli Square';
   }
-  // Mid-zone cultural & sanatorium terrace: Orion, Hotel Prometheus, Terracotta-Fin Hall, Old Univermag, Sanatorium Miner & Hotel Tbilisi
+  // Mid-zone cultural & sanatorium terrace: Orion, Hotel Prometheus, Terracotta-Fin Hall, Mertskhali Mall (Old Univermag), Sanatorium Miner & Hotel Tbilisi
   if (z >= -65) {
     return 'Prometheus & Miner Terrace';
   }
@@ -16,7 +34,7 @@ export function getTskaltuboDistrict(x, z) {
   if (x < -118 || (x < -88 && z < -165)) {
     return 'Imereti Square & Tskaltubo Bazaar';
   }
-  // Northern commercial spine: Khinkali House+, Nikora, Silknet, Clean House, Magniti, Market "Sesili" & Bakery, Nikala Hotel
+  // Northern commercial spine: Khinkali House+, Nikora, Silknet, Clean House, Magniti, Market "Sesili" & Bakery, Mertskhali Tower & Nikala
   return 'Lado Avaliani Boulevard';
 }
 
@@ -25,6 +43,10 @@ export const ALL_DISTRICTS = [
   'Prometheus & Miner Terrace',
   'Lado Avaliani Boulevard',
   'Imereti Square & Tskaltubo Bazaar',
+  'Baratashvili & West Sanatoriums',
+  'East Rustaveli & Sports Park',
+  '26 May Stadium & Iveria',
+  'Cold Lake (Tsivi Tba)',
 ];
 
 export class FindsManager {
@@ -48,6 +70,14 @@ export class FindsManager {
       const feat = mf[featureKey];
       if (!feat || typeof feat.x !== 'number' || typeof feat.z !== 'number') return null;
       return (s) => Math.hypot(s.x - feat.x, s.z - feat.z) < radius && (!extraCheck || extraCheck(s));
+    };
+
+    const nearAny = (points, extraCheck = null) => {
+      const valid = points.filter((p) => p && typeof p[0] === 'number' && typeof p[1] === 'number' && p[2] > 0);
+      if (valid.length === 0) return null;
+      return (s) =>
+        valid.some(([px, pz, r]) => Math.hypot(s.x - px, s.z - pz) < r) &&
+        (!extraCheck || extraCheck(s));
     };
 
     const candidates = [
@@ -85,7 +115,7 @@ export class FindsManager {
         check: nearLm('brutalist_breeze', 44),
       },
 
-      // 2. Prometheus & Miner Terrace (6)
+      // 2. Prometheus & Miner Terrace (7)
       {
         id: 'brick_neoclassical',
         group: 'Prometheus & Miner Terrace',
@@ -119,6 +149,17 @@ export class FindsManager {
         check: nearLm('old_univermag', 52),
       },
       {
+        id: 'mertskhali_mall',
+        group: 'Prometheus & Miner Terrace',
+        title: 'Shopping Mall Mertskhali (Old Univermag, 4 Tsereteli St)',
+        hint: 'Roll into the paved piloti colonnade and central courtyard fountain of Shopping Mall Mertskhali at 4 Akaki Tsereteli St.',
+        caption: 'Clean tuff-stone Soviet modernism opening onto three-tier courtyard galleries and a sunlit stone fountain.',
+        check: nearAny([
+          mf.mertskhaliMall?.frontEdge ? [mf.mertskhaliMall.frontEdge.x, mf.mertskhaliMall.frontEdge.z, 34] : [-23.5, 42.0, 34],
+          mf.mertskhaliMall?.courtyard ? [mf.mertskhaliMall.courtyard.x, mf.mertskhaliMall.courtyard.z, 32] : [6.5, 40.5, 32],
+        ]),
+      },
+      {
         id: 'sanatorium_miner',
         group: 'Prometheus & Miner Terrace',
         title: 'Sanatorium Miner (Shakhtiori)',
@@ -135,7 +176,7 @@ export class FindsManager {
         check: nearMicro('minerFountain', 38, (s) => s.justRangBell),
       },
 
-      // 3. Lado Avaliani Boulevard (4)
+      // 3. Lado Avaliani Boulevard (5)
       {
         id: 'hotel_tbilisi',
         group: 'Lado Avaliani Boulevard',
@@ -167,6 +208,17 @@ export class FindsManager {
         hint: 'Reach the Lado Avaliani traffic light beside Clean House, Magniti, and Market "Sesili" & Bakery.',
         caption: 'Warm shotis puri from the corner bakery just steps before Imereti Square.',
         check: nearMicro('avalianiTrafficLight', 36),
+      },
+      {
+        id: 'mertskhali_tower_nikala',
+        group: 'Lado Avaliani Boulevard',
+        title: 'Mertskhali Glass Tower & Nikala Plaza',
+        hint: 'Pedal north up Akaki Tsereteli St to the emerald cylindrical glass tower of Banquet Hall Mertskhali and Hotel Nikala #13.',
+        caption: 'Curved emerald curtain glass and wrought-iron balconies rising over the flagstone plaza beside Pharmadepot and Daily.',
+        check: nearAny([
+          lmPos('nikala_hotel') ? [...lmPos('nikala_hotel'), 52] : [-81.7, -239.3, 52],
+          [-61.8, -216.6, 36],
+        ]),
       },
 
       // 4. Imereti Square & Tskaltubo Bazaar (4)
@@ -203,7 +255,94 @@ export class FindsManager {
         check: nearLm('busstation_butano', 42, (s) => s.justRangBell),
       },
 
-      // 5. Anywhere Dares (6)
+      // 5. Baratashvili & West Sanatoriums (1)
+      {
+        id: 'transfiguration_church',
+        group: 'Baratashvili & West Sanatoriums',
+        title: 'Transfiguration Church',
+        hint: 'Ride west along Nikoloz Baratashvili St beneath the conical limestone spire and bell tower of Transfiguration Church.',
+        caption: 'Warm cream Georgian cross-in-square stone masonry crowned by an octagonal drum and gilded Orthodox cross.',
+        check: nearAny([
+          lmPos('church_transfiguration') ? [...lmPos('church_transfiguration'), 54] : [-145.6, 260.6, 54],
+          [-149.5, 290.0, 34],
+        ]),
+      },
+
+      // 6. East Rustaveli & Sports Park (2)
+      {
+        id: 'sports_centre',
+        group: 'East Rustaveli & Sports Park',
+        title: 'Tskaltubo Sports Centre',
+        hint: 'Cruise east along Shota Rustaveli St to the silver scalloped barrel-vault arena and emerald-glass atrium.',
+        caption: 'Expressive Soviet-modernist concrete buttresses cradling Tskaltubo’s landmark athletic hall.',
+        check: nearAny([
+          lmPos('sports_centre') ? [...lmPos('sports_centre'), 64] : [267.8, 130.4, 64],
+          [305.8, 129.6, 40],
+        ]),
+      },
+      {
+        id: 'hotel_argo_plaza',
+        group: 'East Rustaveli & Sports Park',
+        title: 'Hotel Argo & Tskaltubo Plaza',
+        hint: 'Follow East Rustaveli St toward the stadium roundabout to find Hotel Argo’s curved glass corner and Tskaltubo Plaza’s four-column portico.',
+        caption: 'Modern Imeretian hospitality standing where Tskaltubo’s thermal park opens toward the eastern hills.',
+        check: nearAny([
+          lmPos('argo') ? [...lmPos('argo'), 56] : [424.6, 202.4, 56],
+          lmPos('tskaltubo_plaza') ? [...lmPos('tskaltubo_plaza'), 62] : [497.5, 174.3, 62],
+        ]),
+      },
+
+      // 7. 26 May Stadium & Iveria (2)
+      {
+        id: 'stadium_26_may',
+        group: '26 May Stadium & Iveria',
+        title: '26 May Stadium (FC Samgurali)',
+        hint: 'Ride up cypress-lined Otia Ioseliani St or into the SW cobblestone plaza of FC Samgurali’s 26 May Stadium.',
+        caption: 'Brick-red grandstands, terracotta running track, waving Georgian flags, and matchday pride in Imereti.',
+        check: nearAny([
+          mf.stadium26May ? [mf.stadium26May.x, mf.stadium26May.z, 108] : [511.2, -53.6, 108],
+          [474.3, -134.6, 48],
+          [438.2, 60.9, 48],
+          [545.6, -168.8, 42],
+        ]),
+      },
+      {
+        id: 'sanatorium_iveria',
+        group: '26 May Stadium & Iveria',
+        title: 'Sanatorium Iveria',
+        hint: 'Climb the hillside opposite 26 May Stadium to the ochre semi-circular colonnade rotunda of Sanatorium Iveria.',
+        caption: 'A monumental 1962 Stalinist Empire retreat with arched galleries and a rooftop belvedere cupola.',
+        check: nearAny([
+          lmPos('iveria') ? [...lmPos('iveria'), 62] : [411.9, -171.6, 62],
+          [419.2, -136.7, 42],
+        ]),
+      },
+
+      // 8. Cold Lake (Tsivi Tba) (2)
+      {
+        id: 'cold_lake_tsivi_tba',
+        group: 'Cold Lake (Tsivi Tba)',
+        title: 'Cold Lake (Tsivi Tba)',
+        hint: 'Follow 26 Maisi St east to the stone-tile Lakeside Park promenade and cantilevered viewing platform over Tsivi Tba.',
+        caption: 'Weeping willows, mirror-calm Colchis emerald water, and an arched pedestrian footbridge across the eastern bay.',
+        check: nearAny([
+          mf.coldLake?.viewingPlatform ? [mf.coldLake.viewingPlatform.x, mf.coldLake.viewingPlatform.z, 72] : [628.1, -133.3, 72],
+          mf.coldLake ? [mf.coldLake.x, mf.coldLake.z, 170] : [699.3, -197.6, 170],
+        ]),
+      },
+      {
+        id: 'restaurant_lakeside',
+        group: 'Cold Lake (Tsivi Tba)',
+        title: 'Restaurant Lakeside',
+        hint: 'Circle the northern shore of Cold Lake to the twin-peaked green-glass M-roof and festoon-lit terrace of Restaurant Lakeside.',
+        caption: 'White canvas umbrellas, warm string lights, and an over-water dining pier floating above Tsivi Tba.',
+        check: nearAny([
+          lmPos('lakeside_restaurant') ? [...lmPos('lakeside_restaurant'), 52] : [726.6, -296.4, 52],
+          [727.8, -284.0, 42],
+        ]),
+      },
+
+      // 9. Anywhere Dares (6)
       {
         id: 'dare_colleagues',
         group: 'Anywhere',

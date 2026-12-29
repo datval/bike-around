@@ -21,24 +21,26 @@ OSM_OUT = os.path.join(SCRATCH, "tskaltubo_core_osm.json")
 TERRARIUM_DIR = os.path.join(SCRATCH, "terrarium_tiles")
 ELEV_META_OUT = os.path.join(SCRATCH, "elevation_meta.json")
 
-# Focused Tskaltubo micro-zone (~850m E-W x 690m N-S):
-# Restaurant Magnolia -> Park Hotel -> Shota Rustaveli Sq -> Hotel Prometheus ->
-# Terracotta-Fin Hall -> Sanatorium Miner -> Lado Avaliani St -> Tskaltubo Market & Bus Station Butano
+# Expanded Tskaltubo precision world (~1500m E-W x 822m N-S):
+# Sanatorium Gelati & Bus Station Butano -> Lado Avaliani St & Central Bazaar ->
+# Akaki Tsereteli St & Shopping Mall Mertskhali (Old Univermag) -> Magnolia & Park Hotel ->
+# Shota Rustaveli Sq & Central Park North Rim -> Sanatorium Miner & Iveria ->
+# 26 May Stadium (FC Samgurali) -> Cold Lake / Tsivi Tba ("ტბა ცივი") & Restaurant Lake Side
 CORE_BBOX = {
-    "min_lat": 42.3254,
-    "max_lat": 42.3316,
-    "min_lon": 42.5945,
-    "max_lon": 42.6048,
+    "min_lat": 42.3248,
+    "max_lat": 42.3326,
+    "min_lon": 42.5936,
+    "max_lon": 42.6122,
 }
 FETCH_BBOX = {
-    "min_lat": 42.3248,
-    "max_lat": 42.3322,
-    "min_lon": 42.5938,
-    "max_lon": 42.6055,
+    "min_lat": 42.3240,
+    "max_lat": 42.3334,
+    "min_lon": 42.5928,
+    "max_lon": 42.6130,
 }
 
 TERRARIUM_ZOOM = 14
-USER_AGENT = "BikeAroundTskaltubo-MicroPrecision/3.0"
+USER_AGENT = "BikeAroundTskaltubo-MicroPrecision/4.0"
 
 
 def deg2tile(lat_deg: float, lon_deg: float, zoom: int):
@@ -153,13 +155,16 @@ def main():
         print(f"ERROR fetching AWS Terrarium tiles: {e}")
         raise
 
-    # Sanity cross-check at 5 key micro-zone locations
+    # Sanity cross-check at 8 key locations across core + east expansion
     check_pts = [
         ("Restaurant Magnolia", 42.32655, 42.60155),
         ("Shota Rustaveli Roundabout", 42.32623, 42.60048),
         ("Hotel Prometheus", 42.32778, 42.60036),
         ("Sanatorium Miner (Shakhtiori)", 42.32890, 42.60270),
         ("Tskaltubo Market Hall", 42.33041, 42.59715),
+        ("26 May Stadium (FC Samgurali)", 42.32898, 42.60580),
+        ("Cold Lake / Tsivi Tba Center", 42.33022, 42.60843),
+        ("Restaurant Lake Side", 42.33118, 42.60839),
     ]
     om_elevs = verify_against_open_meteo(check_pts)
     if om_elevs:

@@ -17,14 +17,14 @@ import math
 import os
 import random
 import sys
-from PIL import Image, ImageChops, ImageDraw, ImageEnhance, ImageFilter, ImageOps, ImageStat
+from PIL import Image, ImageChops, ImageDraw, ImageEnhance, ImageFilter, ImageFont, ImageOps, ImageStat
 
 REPO_ROOT = "/home/antigravity/datval/bike-around"
 OUT_FACADES = os.path.join(REPO_ROOT, "public", "textures", "facades")
 OUT_FACADES_PBR = os.path.join(REPO_ROOT, "public", "textures", "facades_pbr")
 OUT_MATERIALS = os.path.join(REPO_ROOT, "public", "textures", "materials")
 OUT_FOLIAGE = os.path.join(REPO_ROOT, "public", "textures", "foliage")
-CONTACT_DIR = "/home/antigravity/.gemini/jetski/brain/9bba9ad0a8ad8f918cbdd85b56a34b62/scratch/contact_sheets"
+CONTACT_DIR = "/home/antigravity/.gemini/jetski/brain/3f61a80ba71c44991b70a45649b619e4/scratch/contact_sheets"
 
 REF = "/home/antigravity/.gemini/jetski/brain/v1/default/jetski_remote_agents_3p_devbox/e046cd75-ed9c-4d8b-900f-9e76efc05a1e/scratch/ref_photos"
 DCA = "/home/antigravity/.gemini/jetski/brain/dca3040f659fcd8e00948fc4335ba2bf/browser_sandbox/screenshots"
@@ -34,6 +34,7 @@ EAS = "/home/antigravity/.gemini/jetski/brain/0e415b002a17cb9d31407a8e209b9c60/b
 MID = "/home/antigravity/.gemini/jetski/brain/f9909899ba5fab08c7a87574cf5c4045/browser_sandbox/screenshots"
 WES = "/home/antigravity/.gemini/jetski/brain/05abb98011c7778efeee357eda8eba14/browser_sandbox/screenshots"
 SVC = "/home/antigravity/.gemini/jetski/brain/v1/default/jetski_remote_agents_3p_devbox/e046cd75-ed9c-4d8b-900f-9e76efc05a1e/scratch/sv_catalog"
+SVR = "/home/antigravity/.gemini/jetski/brain/v1/default/jetski_remote_agents_3p_devbox/e046cd75-ed9c-4d8b-900f-9e76efc05a1e/scratch/sv_refs"
 
 os.makedirs(OUT_FACADES, exist_ok=True)
 os.makedirs(OUT_FACADES_PBR, exist_ok=True)
@@ -244,6 +245,64 @@ def make_horizontal_seamless(im, out_size):
         for y in range(h):
             mp[x, y] = val
     return Image.composite(base, shifted, mask)
+
+
+def make_midpier_seamless(im, out_size, overlap_frac=0.10):
+    """
+    Make a rhythmic architectural facade tile seamlessly horizontally WITHOUT ghosting
+    interior windows: crops/pads edges across a narrow cosine overlap strictly on the outer
+    masonry pier seam so windows inside stay 100% razor sharp.
+    """
+    w, h = out_size
+    ox = max(8, int(round(w * overlap_frac)))
+    src = im.resize((w + ox, h), Image.BICUBIC)
+    sp = src.load()
+    out = Image.new("RGB", (w, h))
+    op = out.load()
+    weights = [0.5 * (1.0 - math.cos(math.pi * (x + 0.5) / ox)) for x in range(ox)]
+    for y in range(h):
+        for x in range(ox):
+            wt = weights[x]
+            r1, g1, b1 = sp[x, y]
+            r2, g2, b2 = sp[x + w, y]
+            op[x, y] = (
+                int(max(0, min(255, round(r1 * wt + r2 * (1.0 - wt))))),
+                int(max(0, min(255, round(g1 * wt + g2 * (1.0 - wt))))),
+                int(max(0, min(255, round(b1 * wt + b2 * (1.0 - wt))))),
+            )
+        for x in range(ox, w):
+            op[x, y] = sp[x, y]
+    return out
+
+
+def neutralize_cast(im, strength=0.45):
+    """Gentle grey-world white-balance correction to strip sunset/purple/blue glare casts."""
+    rgb = im.convert("RGB")
+    st = ImageStat.Stat(rgb).mean
+    avg = (st[0] + st[1] + st[2]) / 3.0
+    if avg < 10:
+        return rgb
+    gr = 1.0 + ((avg / max(10.0, st[0])) - 1.0) * strength
+    gg = 1.0 + ((avg / max(10.0, st[1])) - 1.0) * strength
+    gb = 1.0 + ((avg / max(10.0, st[2])) - 1.0) * strength
+    r, g, b = rgb.split()
+    r = r.point(lambda v: int(max(0, min(255, round(v * gr)))))
+    g = g.point(lambda v: int(max(0, min(255, round(v * gg)))))
+    b = b.point(lambda v: int(max(0, min(255, round(v * gb)))))
+    return Image.merge("RGB", (r, g, b))
+
+
+def load_georgian_font(size=28, bold=True):
+    """Load a system TrueType font with full Georgian Mkhedruli + Latin glyph coverage."""
+    candidates = [
+        "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf" if bold else "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+        "/usr/share/fonts/truetype/freefont/FreeSansBold.ttf" if bold else "/usr/share/fonts/truetype/freefont/FreeSans.ttf",
+        "/usr/share/fonts/truetype/dejavu/DejaVuSerif-Bold.ttf",
+    ]
+    for p in candidates:
+        if os.path.exists(p):
+            return ImageFont.truetype(p, size)
+    return ImageFont.load_default()
 
 
 def tint_stucco_keep_windows(src_im, target_rgb, blend_strength=0.72):
@@ -897,6 +956,138 @@ def build_materials():
     stucco = generate_clean_stucco_tile(512)
     saved["stucco_real"] = stucco
 
+    # 3.16 26 May Stadium FIFA Football Pitch Turf w/ alternating mowed stripes (512x512 seamless XY)
+    # Derived from real Tskaltubo grass grain with lush mowed light/dark vertical bands!
+    turf_base = flatten_illumination(
+        grass, (68, 128, 46), blur_radius=18, detail_gain=1.32, max_dev=22.0, chroma_keep=0.38
+    )
+    turf_base = mix_variance_preserving(
+        turf_base, roll_periodic(turf_base.transpose(Image.ROTATE_90), 137, 241), (68, 128, 46), weight2=0.32
+    )
+    pitch_turf = turf_base.copy()
+    tp = pitch_turf.load()
+    rng_t = random.Random(2605)
+    # 2 full light+dark mowed stripe cycles across 512px (4 bands of 128px, soft 8px mower transition)
+    for y in range(512):
+        for x in range(512):
+            r, g, b = tp[x, y]
+            # Smooth square-wave mowing pattern (period 256px)
+            s_wave = math.sin(2.0 * math.pi * (x + 0.5) / 256.0)
+            stripe = math.tanh(s_wave * 4.5)  # crisp alternating mowed grass direction sheen
+            # Subtle vertical blade micro-streaks along mowing direction
+            blade = (rng_t.random() - 0.5) * 6.5
+            dr = stripe * 8.5 + blade * 0.7
+            dg = stripe * 13.5 + blade * 1.15
+            db = stripe * 5.0 + blade * 0.55
+            tp[x, y] = (
+                int(max(0, min(255, round(r + dr)))),
+                int(max(0, min(255, round(g + dg)))),
+                int(max(0, min(255, round(b + db)))),
+            )
+    saved["stadium_pitch_turf"] = pitch_turf
+
+    # 3.17 26 May Stadium Terracotta-Red Tartan Athletic Running Track (512x512 seamless XY)
+    # Built from real fine mineral asphalt aggregate re-toned to weathered EPDM brick-red track!
+    TRACK_RGB = (160, 72, 56)
+    track = flatten_illumination(
+        asph_local, TRACK_RGB, blur_radius=12, detail_gain=1.38, max_dev=18.0, chroma_keep=0.18
+    )
+    # Subtle longitudinal lane-wear brush texture + EPDM rubber micro-granules
+    track_grain = _combine_bark_layers(512, [(4, 16, 0.7), (10, 40, 0.5), (64, 128, 0.35)], seed_base=2650)
+    trp = track.load()
+    rng_tr = random.Random(2651)
+    for y in range(512):
+        row = y * 512
+        for x in range(512):
+            r, g, b = trp[x, y]
+            lane_w = (track_grain[row + x] - 0.5) * 14.0
+            epdm = (rng_tr.random() - 0.5) * 10.0
+            trp[x, y] = (
+                int(max(0, min(255, round(r + lane_w * 0.85 + epdm)))),
+                int(max(0, min(255, round(g + lane_w * 0.55 + epdm * 0.65)))),
+                int(max(0, min(255, round(b + lane_w * 0.50 + epdm * 0.55)))),
+            )
+    saved["stadium_track_red"] = adjust_exact_mean(track, TRACK_RGB)
+
+    # 3.18 Cold Lake Stone-Tile / Cobblestone Lakeside Promenade & Terrace (512x512 seamless XY)
+    im_lp = load_src(f"{SVR}/scout2_stadium_lake/step_97_shot_1_lake_sw_promenade.png")
+    im_lr = load_src(f"{SVR}/scout2_stadium_lake/step_72_shot_2_lakeside_photo_5.png")
+    COBBLE_RGB = (164, 166, 162)
+    lc_prom = flatten_illumination(
+        warp_quad(im_lp, [(532, 464), (924, 464), (1056, 650), (392, 650)], (512, 512)),
+        COBBLE_RGB, blur_radius=24, detail_gain=1.22, max_dev=24.0, chroma_keep=0.25,
+    )
+    lc_terr = flatten_illumination(
+        warp_quad(im_lr, [(670, 520), (1016, 515), (1046, 656), (620, 656)], (512, 512)),
+        COBBLE_RGB, blur_radius=22, detail_gain=1.18, max_dev=22.0, chroma_keep=0.25,
+    )
+    lc_mix = Image.blend(lc_prom, lc_terr, 0.35)
+    lakeside_cobble = make_seamless_tile(lc_mix, (512, 512), mode="offset_blend")
+    # Crisp subtle stone-flagstone course joints (4x4 staggered lakeside stone pavers)
+    lcp = lakeside_cobble.load()
+    for row_i in range(4):
+        jy = row_i * 128
+        for x in range(512):
+            for dy, d in [(-1, -18), (0, -30), (1, -14), (2, +6)]:
+                yy = (jy + dy) % 512
+                r, g, b = lcp[x, yy]
+                lcp[x, yy] = _clamp_rgb(r + d, g + d, b + d)
+        x_off = 64 if (row_i % 2 == 1) else 0
+        for col_i in range(4):
+            jx = (col_i * 128 + x_off) % 512
+            for y in range(jy, jy + 128):
+                for dx, d in [(-1, -16), (0, -26), (1, -12), (2, +5)]:
+                    xx = (jx + dx) % 512
+                    r, g, b = lcp[xx, y]
+                    lcp[xx, y] = _clamp_rgb(r + d, g + d, b + d)
+    saved["lakeside_cobble"] = adjust_exact_mean(lakeside_cobble, COBBLE_RGB)
+
+    # 3.19 Cold Lake Weathered Wooden Pier & Boardwalk Planks (512x512 seamless XY, shadow-free!)
+    im_wp82 = load_src(f"{SVR}/scout2_stadium_lake/step_82.png")
+    WOOD_RGB = (150, 128, 106)
+    wp_clean = flatten_illumination(
+        warp_quad(im_wp82, [(720, 548), (1160, 552), (1160, 676), (704, 676)], (512, 256)),
+        WOOD_RGB, blur_radius=12, detail_gain=0.95, max_dev=14.0, chroma_keep=0.25,
+    )
+    # Build 8 crisp horizontal weathered timber planks (64px each) with staggered butt seams & organic wood fiber grain!
+    wood_grain = _combine_bark_layers(512, [(5, 56, 0.95), (14, 128, 0.72), (40, 240, 0.40)], seed_base=3900)
+    wood_rings = _combine_bark_layers(512, [(3, 24, 0.8), (8, 64, 0.55)], seed_base=3920)
+    wood_planks = Image.new("RGB", (512, 512))
+    rng_w = random.Random(3901)
+    plank_tones = [(-11, -10, -8), (+8, +6, +3), (-4, -3, -2), (+12, +9, +5), (-9, -7, -6), (+4, +3, +1), (-13, -11, -8), (+7, +5, +3)]
+    for pi in range(8):
+        y_src = (pi * 23) % 180
+        strip = wp_clean.crop((0, y_src, 512, y_src + 64))
+        strip = roll_periodic(strip, rng_w.randint(0, 511), 0)
+        strip = make_midpier_seamless(strip, (512, 64), overlap_frac=0.12)
+        sp = strip.load()
+        dr_p, dg_p, db_p = plank_tones[pi]
+        butt_x = (pi * 173 + 96) % 512
+        for ly in range(64):
+            gy_row = (pi * 64 + ly) * 512
+            gap = 0
+            if ly == 0 or ly == 63:
+                gap = -68
+            elif ly == 1 or ly == 62:
+                gap = -38
+            elif ly == 2:
+                gap = +10
+            for x in range(512):
+                r, g, b = sp[x, ly]
+                wg = (wood_grain[gy_row + x] - 0.5) * 24.0 + (wood_rings[gy_row + x] - 0.5) * 14.0
+                bd = abs(((x - butt_x + 256) % 512) - 256)
+                bgap = -54 if bd == 0 else (-24 if bd == 1 else (+6 if bd == 2 else 0))
+                d_tot = gap + bgap + wg
+                sp[x, ly] = _clamp_rgb(r + dr_p + d_tot, g + dg_p + d_tot * 0.92, b + db_p + d_tot * 0.84)
+        wood_planks.paste(strip, (0, pi * 64))
+    saved["wood_pier_planks"] = adjust_exact_mean(wood_planks, WOOD_RGB)
+
+    # 3.20 Cold Lake Weathered Vertical Bamboo Pool Privacy Fence (512x512 horizontally seamless)
+    im_bm = load_src(f"{SVR}/scout2_stadium_lake/step_97.png")
+    bm_raw = warp_quad(im_bm, [(352, 412), (656, 434), (656, 594), (352, 578)], (512, 512))
+    bm_clean = normalize_daylight(bm_raw, target_luma=134, contrast=1.14, color=1.08)
+    saved["bamboo_fence"] = make_midpier_seamless(bm_clean, (512, 512), overlap_frac=0.12)
+
     total_bytes = 0
     for name, img in saved.items():
         q = 90 if name in road_mats else 85
@@ -982,6 +1173,10 @@ def build_facades():
     # [South Red-Brick Wing] — [Buff Limestone Ashlar Center] — [North Red-Brick Wing]!
     # -------------------------------------------------------------------------
     im_bn_sv = load_src(f"{DCA}/step_14.png")
+    # Strip the blue Georgian street-address plaque (x=571..594, y=324..334) and white MASSAJ sticker (x=713..755, y=349..377)
+    # directly on the source frame so ZERO plaques ever leak into magnitiRearWing, gen_georgianHouse, or house variants!
+    im_bn_sv = paste_feathered(im_bn_sv, im_bn_sv.crop((560, 258, 612, 298)), (560, 310, 612, 350), feather=6)
+    im_bn_sv = paste_feathered(im_bn_sv, im_bn_sv.crop((710, 258, 760, 296)), (710, 344, 760, 382), feather=6)
     im_bn_s = load_src(f"{SVC}/sv_08_brick_row_south_wing.png")
     im_bn_n = load_src(f"{SVC}/sv_10_brick_row_north_nektari.png")
     bn_south = warp_quad(im_bn_s, [(396, 130), (686, 102), (686, 422), (396, 418)], (288, 512))
@@ -1037,20 +1232,31 @@ def build_facades():
     facs["terracottaSide"] = make_seamless_tile(normalize_daylight(t_side, target_luma=174, contrast=1.04, color=0.90), (512, 512), mode="offset_blend")
 
     # -------------------------------------------------------------------------
-    # 4.8 Old Univermag & Monumental Argonauts Relief (T2 FIX from sv_14!)
-    # Regular weathered warm-grey precast vertical-ribbed concrete panels + narrow slit windows
-    # above shaded ground colonnade with slender piers (matches SV-14 photo-twin!)
+    # 4.8 Shopping Mall Mertskhali / Old Univermag (4 Akaki Tsereteli St) & Argonauts Relief
+    # Re-extracted from June 2026 neutral daylight Street View (step_137_shot_1 & step_125_shot_1):
+    # crisp cream/grey limestone tuff upper facade with rhythmic dark vertical slit windows,
+    # ZERO purple sunset glare, ZERO baked red cars, seamless horizontal tiling!
     # -------------------------------------------------------------------------
     im_un = load_src(f"{REF}/Georgia__Imereti__Tskaltubo_-_Заброшенный_торговый_центр__Цх.jpg")
-    im_un14 = load_src(f"{SVC}/sv_14_old_univermag_argonauts.png")
-    un_wall = warp_quad(im_un14, [(18, 186), (786, 224), (786, 424), (18, 434)], (1024, 512))
-    # Clean the 2 small red cars parked in bottom-right colonnade (x=540..780, y=388..512) using clean left colonnade shadow & columns!
-    col_clean = un_wall.crop((110, 340, 480, 506)).resize((290, 132), Image.BICUBIC)
-    un_wall = paste_feathered(un_wall, col_clean, (520, 380, 810, 512), feather=12)
-    facs["oldUnivermag"] = make_horizontal_seamless(normalize_daylight(un_wall, target_luma=134, contrast=1.14, color=0.96), (1024, 512))
+    im_un_137 = load_src(f"{SVR}/scout1_lower/step_137_shot_1_sv_42_3278_E.png")
+    im_un_125 = load_src(f"{SVR}/scout1_lower/step_125_shot_1_sv_42_3281_E_univermag.png")
+    # Clean 2-bay upper limestone tuff wall strictly between solid mid-piers (x=566..982, y=156..345)
+    # ZERO banners, ZERO UI card, ZERO ground colonnade or parked cars!
+    un_bay_a = warp_quad(im_un_137, [(566, 158), (982, 154), (982, 344), (566, 346)], (1024, 512))
+    # Subtle second bay sample from step_125 right clean span (x=828..1034, y=160..344) for tonal cross-check
+    un_ref_b = warp_quad(im_un_125, [(828, 160), (1034, 158), (1034, 344), (828, 344)], (512, 512))
+    un_wall = match_luma(neutralize_cast(un_bay_a, strength=0.38), neutralize_cast(un_ref_b, strength=0.38), strength=0.35)
+    # Clean any subtle dark weathering streaks on bottom lip while keeping authentic limestone ashlar joints
+    facs["oldUnivermag"] = make_midpier_seamless(
+        normalize_daylight(un_wall, target_luma=156, contrast=1.10, color=0.88),
+        (1024, 512),
+        overlap_frac=0.08,
+    )
 
     un_relief = warp_quad(im_un, [(14, 232), (924, 200), (942, 380), (10, 376)], (1024, 256))
-    facs["univermagArgonauts"] = normalize_daylight(un_relief, target_luma=132, contrast=1.18, color=1.04)
+    facs["univermagArgonauts"] = normalize_daylight(
+        neutralize_cast(un_relief, strength=0.30), target_luma=138, contrast=1.16, color=0.96
+    )
 
     # -------------------------------------------------------------------------
     # 4.9 Sanatorium Miner / Shakhtiori (hero.sanatoriumMiner)
@@ -1177,10 +1383,16 @@ def build_facades():
     mg_sw = paste_feathered(mg_sw, mg_door_clean, (0, 414, 276, 512), feather=10)
     facs["magnitiHotel"] = normalize_daylight(mg_sw, target_luma=150, contrast=1.10, color=1.08)
 
-    # Magniti Rear Wing (crisp high-res pale cream-grey stucco + clean dark-framed windows — ZERO blur!)
-    mr_base = warp_quad(im_bn_sv, [(444, 16), (836, 10), (836, 378), (444, 378)], (512, 512))
-    mr_crisp = tint_stucco_keep_windows(mr_base, (224, 220, 212), blend_strength=0.72)
-    facs["magnitiRearWing"] = make_horizontal_seamless(normalize_daylight(mr_crisp, target_luma=160, contrast=1.08, color=0.96), (512, 512))
+    # Magniti Rear Wing (crisp high-res pale cream-grey stucco + clean dark-framed windows — ZERO blue plaques or ghosting!)
+    mr_raw = warp_quad(im_bn_sv, [(446, 22), (830, 12), (830, 376), (446, 378)], (512, 512))
+    mr_bays = mr_raw.crop((16, 0, 382, 512))
+    mr_2bay = Image.new("RGB", (512, 512))
+    mr_2bay.paste(mr_bays.resize((256, 512), Image.BICUBIC), (0, 0))
+    mr_2bay.paste(ImageOps.mirror(mr_bays.resize((256, 512), Image.BICUBIC)), (256, 0))
+    mr_crisp = tint_stucco_keep_windows(mr_2bay, (224, 220, 212), blend_strength=0.72)
+    facs["magnitiRearWing"] = make_midpier_seamless(
+        normalize_daylight(mr_crisp, target_luma=160, contrast=1.08, color=0.96), (512, 512), overlap_frac=0.06
+    )
 
     # -------------------------------------------------------------------------
     # 4.15b Public & Art School (hero.publicSchoolAvaliani)
@@ -1405,13 +1617,17 @@ def build_facades():
     nik_h = paste_feathered(nik_h, sage_bot, (624, 412, 1014, 512), feather=10)
     facs["nikalaHotel"] = normalize_daylight(nik_h, target_luma=146, contrast=1.12, color=1.12)
 
-    # Credo Bank / Imereti 2F Commercial Block (DEAD-STRAIGHT June 2026 sv_49 — deep maroon roof band + 2F glass + ground bays!)
-    im_cr_26 = load_src(f"{SVC}/sv_49_imereti_sq_credo_bank_frontal.png")
-    credo = warp_quad(im_cr_26, [(494, 294), (944, 286), (944, 422), (494, 420)], (1024, 384))
-    # Clean small parked car tops touching very bottom (y=328..384) using clean ground-floor shop glass right above!
-    cr_bot = credo.crop((60, 260, 960, 326)).resize((940, 62), Image.BICUBIC)
-    credo = paste_feathered(credo, cr_bot, (40, 322, 980, 384), feather=8)
-    facs["credoBankImereti"] = normalize_daylight(credo, target_luma=144, contrast=1.14, color=1.10)
+    # Credo Bank (1F Modern White Glass Pavilion on East Tsereteli St, way/801354941, June 2026 step_182_shot_1!)
+    im_cr_26 = load_src(f"{SVR}/scout1_upper/step_182_shot_1_recap_06_luka_magiguga.png")
+    credo = warp_quad(im_cr_26, [(346, 314), (770, 308), (770, 514), (346, 512)], (1024, 384))
+    # Clean parked cars overlapping bottom half (y=246..384) by extending crisp glass bays, blue ATM & piers downward!
+    cr_left_glass = credo.crop((68, 130, 456, 244)).resize((392, 138), Image.BICUBIC)
+    credo = paste_feathered(credo, cr_left_glass, (66, 246, 458, 384), feather=8)
+    cr_mid_pier = credo.crop((458, 130, 560, 244)).resize((104, 138), Image.BICUBIC)
+    credo = paste_feathered(credo, cr_mid_pier, (458, 246, 562, 384), feather=6)
+    cr_right_glass = credo.crop((568, 130, 944, 244)).resize((378, 138), Image.BICUBIC)
+    credo = paste_feathered(credo, cr_right_glass, (566, 246, 944, 384), feather=8)
+    facs["credoBankImereti"] = normalize_daylight(credo, target_luma=158, contrast=1.12, color=1.08)
 
     # -------------------------------------------------------------------------
     # 4.24 West Avaliani & Bazaar West Buildings (UPGRADED TO JUNE 2026 sv_52!)
@@ -1461,29 +1677,828 @@ def build_facades():
     )
 
     # -------------------------------------------------------------------------
-    # 4.25 GENERIC CONTEXT OSM FACADES (7 real photographic tileable Tskaltubo textures!)
-    # Never clone Sanatorium Miner's signature yellow colonnade onto generic buildings!
+    # 4.25 CLEANED & VARIED IMERETIAN CONTEXT FACADES (7 original + 8 new = 15!)
+    # ZERO blue address plaques, ZERO steel-barred windows, ZERO AC units!
     # -------------------------------------------------------------------------
-    gh_src = warp_quad(im_bn_sv, [(444, 22), (832, 12), (832, 376), (444, 378)], (512, 512))
-    facs["gen_georgianHouse"] = make_horizontal_seamless(normalize_daylight(gh_src, target_luma=152, contrast=1.10, color=1.05), (512, 512))
+    gh_raw = warp_quad(im_bn_sv, [(446, 22), (830, 12), (830, 376), (446, 378)], (512, 512))
+    # Strip the blue Georgian street-address plaque (x=154..220, y=422..468) and white sticker (x=360..408, y=472..512)!
+    gh_plaque_fix = gh_raw.crop((152, 344, 224, 392))
+    gh_raw = paste_feathered(gh_raw, gh_plaque_fix, (152, 420, 224, 468), feather=8)
+    gh_sticker_fix = gh_raw.crop((356, 344, 412, 384))
+    gh_raw = paste_feathered(gh_raw, gh_sticker_fix, (356, 472, 412, 512), feather=8)
+    # Build clean symmetric 2-bay pier-to-pier tile (zero right-edge ghosting!)
+    gh_clean_bays = gh_raw.crop((16, 0, 382, 512))
+    gh_2bay = Image.new("RGB", (512, 512))
+    gh_2bay.paste(gh_clean_bays.resize((256, 512), Image.BICUBIC), (0, 0))
+    gh_2bay.paste(ImageOps.mirror(gh_clean_bays.resize((256, 512), Image.BICUBIC)), (256, 0))
+    facs["gen_georgianHouse"] = make_midpier_seamless(
+        normalize_daylight(gh_2bay, target_luma=152, contrast=1.10, color=1.02), (512, 512), overlap_frac=0.06
+    )
+
     # Clean neutral warm-sandstone Tskaltubo civic/apartment facade (distinct from Sanatorium Miner!)
     sg_upper = facs["gen_georgianHouse"].crop((0, 0, 512, 256))
     sg_tile = Image.new("RGB", (512, 512))
     sg_tile.paste(sg_upper, (0, 0))
     sg_tile.paste(ImageOps.mirror(sg_upper), (0, 256))
     sg_tinted = tint_stucco_keep_windows(sg_tile, (206, 192, 170), blend_strength=0.42)
-    facs["gen_stalinistGrand"] = make_horizontal_seamless(normalize_daylight(sg_tinted, target_luma=148, contrast=1.08, color=1.02), (512, 512))
+    facs["gen_stalinistGrand"] = make_midpier_seamless(
+        normalize_daylight(sg_tinted, target_luma=148, contrast=1.08, color=1.02), (512, 512), overlap_frac=0.06
+    )
     facs["gen_sanatoriumRuinedOchre"] = facs["hotelTbilisi"]
     srb = tint_stucco_keep_windows(facs["parkHotel"], (182, 200, 204), blend_strength=0.78)
-    facs["gen_sanatoriumRuinedBlue"] = make_horizontal_seamless(normalize_daylight(srb, target_luma=144, contrast=1.12, color=1.0), (512, 512))
+    facs["gen_sanatoriumRuinedBlue"] = make_horizontal_seamless(
+        normalize_daylight(srb, target_luma=144, contrast=1.12, color=1.0), (512, 512)
+    )
     facs["gen_sovietModernist"] = facs["oldUnivermag"]
     facs["gen_hotelModern"] = facs["hotelPrometheus"]
-    gs_src = facs["publicSchoolAvaliani"].crop((170, 40, 810, 420)).resize((512, 512), Image.BICUBIC)
-    facs["gen_georgianStone"] = make_horizontal_seamless(normalize_daylight(gs_src, target_luma=150, contrast=1.12, color=1.04), (512, 512))
+
+    # CLEAN gen_georgianStone: strip barred windows, AC unit & rust streaks!
+    # Built from real Tskaltubo weathered cut-stone ashlar (Public School upper stone + clean dark-wood Georgian windows!)
+    im_ch45 = load_src(f"{SVR}/scout3_park_rustaveli/step_45_shot_2.png")
+    im_h81_2 = load_src(f"{SVR}/scout3_park_rustaveli/step_81_shot_2.png")
+    im_h81_1 = load_src(f"{SVR}/scout3_park_rustaveli/step_81_shot_1.png")
+    stone_clean_base = tint_stucco_keep_windows(gh_2bay, (186, 180, 168), blend_strength=0.68)
+    # Inject real cut-stone course grain from Public School clean upper limestone band (ZERO bars/AC!)
+    ashlar_band = warp_quad(im_sch, [(340, 174), (840, 152), (840, 224), (340, 238)], (512, 128))
+    ashlar_wall = Image.new("RGB", (512, 512))
+    for ry in range(0, 512, 128):
+        ashlar_wall.paste(ashlar_band if (ry // 128) % 2 == 0 else ImageOps.mirror(ashlar_band), (0, ry))
+    gs_clean = inject_micro_grain(stone_clean_base, ashlar_wall, strength=0.62)
+    facs["gen_georgianStone"] = make_midpier_seamless(
+        normalize_daylight(gs_clean, target_luma=146, contrast=1.12, color=0.96), (512, 512), overlap_frac=0.06
+    )
+
+    # --- 8 NEW VARIED AUTHENTIC IMERETIAN CONTEXT FACADES (gen_*) ---
+    # 1. gen_georgianHouseCream: real Tskaltubo warm pebbled-cream stucco 2F house (dead-level rectified!)
+    hc_wall = warp_quad(im_h81_2, [(564, 52), (812, 12), (812, 274), (564, 292)], (256, 256))
+    hc_tile = Image.new("RGB", (512, 512))
+    hc_tile.paste(hc_wall, (0, 0))
+    hc_tile.paste(ImageOps.mirror(hc_wall), (256, 0))
+    hc_tile.paste(ImageOps.mirror(hc_wall), (0, 256))
+    hc_tile.paste(hc_wall, (256, 256))
+    hcd = ImageDraw.Draw(hc_tile)
+    hcd.rectangle([0, 248, 512, 258], fill=(214, 206, 188))
+    hcd.rectangle([0, 258, 512, 261], fill=(154, 146, 130))
+    facs["gen_georgianHouseCream"] = make_midpier_seamless(
+        normalize_daylight(hc_tile, target_luma=162, contrast=1.08, color=1.02), (512, 512), overlap_frac=0.06
+    )
+
+    # 2. gen_georgianHouseOchre: warm Colchis golden-ochre stucco 2F residence w/ crisp white-trimmed windows
+    ho_base = tint_stucco_keep_windows(gh_2bay, (218, 178, 114), blend_strength=0.80)
+    ho_plinth = facs["brutalistPlinth"].resize((512, 52), Image.BICUBIC)
+    ho_base = paste_feathered(ho_base, match_luma(ho_plinth, ho_base, 0.45), (0, 460, 512, 512), feather=6)
+    facs["gen_georgianHouseOchre"] = make_midpier_seamless(
+        normalize_daylight(ho_base, target_luma=148, contrast=1.12, color=1.08), (512, 512), overlap_frac=0.06
+    )
+
+    # 3. gen_georgianHousePeach: warm Imeretian apricot-peach plaster 2F house
+    hp_base = tint_stucco_keep_windows(gh_2bay, (220, 172, 138), blend_strength=0.82)
+    hpd = ImageDraw.Draw(hp_base)
+    hpd.rectangle([0, 248, 512, 258], fill=(236, 224, 208))
+    hpd.rectangle([0, 258, 512, 261], fill=(168, 136, 112))
+    facs["gen_georgianHousePeach"] = make_midpier_seamless(
+        normalize_daylight(hp_base, target_luma=152, contrast=1.10, color=1.06), (512, 512), overlap_frac=0.06
+    )
+
+    # 4. gen_georgianHouseMint: authentic Tskaltubo pastel mint-sage plaster 2F residence
+    hm_ctx = tint_stucco_keep_windows(gh_2bay, (180, 208, 192), blend_strength=0.82)
+    hmd = ImageDraw.Draw(hm_ctx)
+    hmd.rectangle([0, 248, 512, 258], fill=(228, 234, 226))
+    hmd.rectangle([0, 258, 512, 261], fill=(138, 160, 146))
+    facs["gen_georgianHouseMint"] = make_midpier_seamless(
+        normalize_daylight(hm_ctx, target_luma=152, contrast=1.10, color=1.04), (512, 512), overlap_frac=0.06
+    )
+
+    # 5. gen_georgianHouseBalcony: Imeretian 2F house w/ real carved Tskaltubo stone-baluster upper veranda!
+    hb_balust = warp_quad(im_h81_1, [(686, 252), (1054, 272), (1054, 344), (686, 336)], (512, 92))
+    hb_body = tint_stucco_keep_windows(gh_2bay, (222, 212, 192), blend_strength=0.55)
+    hb_body = paste_feathered(hb_body, match_luma(hb_balust, hb_body, 0.55), (0, 184, 512, 276), feather=6)
+    facs["gen_georgianHouseBalcony"] = make_midpier_seamless(
+        normalize_daylight(hb_body, target_luma=150, contrast=1.12, color=1.04), (512, 512), overlap_frac=0.06
+    )
+
+    # 6. gen_georgianBrickStucco: weathered Imeretian red-terracotta brick & pale cream trim 2F elevation
+    gbs_raw = warp_quad(im_bn_s, [(416, 128), (668, 104), (668, 418), (416, 416)], (256, 512))
+    gbs_2bay = Image.new("RGB", (512, 512))
+    gbs_2bay.paste(gbs_raw, (0, 0))
+    gbs_2bay.paste(ImageOps.mirror(gbs_raw), (256, 0))
+    facs["gen_georgianBrickStucco"] = make_midpier_seamless(
+        normalize_daylight(gbs_2bay, target_luma=142, contrast=1.12, color=1.08), (512, 512), overlap_frac=0.06
+    )
+
+    # 7. gen_georgianStoneClean: pale honey-grey Tskaltubo dressed limestone/tuff residence (ZERO bars, ZERO AC, pure ashlar!)
+    gsc_base = tint_stucco_keep_windows(gh_2bay, (206, 198, 180), blend_strength=0.62)
+    gsc_clean = inject_micro_grain(gsc_base, ashlar_wall, strength=0.42)
+    facs["gen_georgianStoneClean"] = make_midpier_seamless(
+        normalize_daylight(gsc_clean, target_luma=158, contrast=1.09, color=0.96), (512, 512), overlap_frac=0.06
+    )
+
+    # 8. gen_bazaarShopStall: real Tskaltubo Bazaar 1F shopfront stall (both bays crisp, ZERO cars/people!)
+    im_bz72 = load_src(f"{SVR}/scout3_park_rustaveli/step_72.png")
+    bz_left = warp_quad(im_bz72, [(764, 344), (918, 332), (918, 462), (764, 444)], (256, 384))
+    bz_l_fix = bz_left.crop((96, 210, 174, 384)).resize((68, 174), Image.BICUBIC)
+    bz_left = paste_feathered(bz_left, bz_l_fix, (188, 210, 256, 384), feather=8)
+    bz_right = warp_quad(im_bz72, [(924, 332), (1088, 356), (1088, 456), (924, 462)], (256, 384))
+    bz_comb = Image.new("RGB", (512, 384))
+    bz_comb.paste(bz_left, (0, 0))
+    bz_comb.paste(match_luma(bz_right, bz_left, 0.55), (256, 0))
+    facs["gen_bazaarShopStall"] = make_midpier_seamless(
+        normalize_daylight(bz_comb, target_luma=150, contrast=1.12, color=1.08), (512, 384), overlap_frac=0.06
+    )
+
+    # -------------------------------------------------------------------------
+    # 4.26 ALL 28 NEW HERO, LANDMARK, STADIUM & COLD LAKE PHOTOGRAPHIC FACADES
+    # Extracted from June 2026 Street View & photosphere archives under sv_refs/
+    # -------------------------------------------------------------------------
+
+    # --- A. Akaki Tsereteli & Mertskhali Corridor (10 new hero facades) ---
+    im_mk_daily = load_src(f"{SVR}/scout1_upper/step_180_shot_1_recap_03_mertskhali_daily_signage.png")
+    im_mk_north = load_src(f"{SVR}/scout1_upper/step_180_shot_2_recap_04_mertskhali_north_lafarge.png")
+    im_ts1_125 = load_src(f"{SVR}/scout1_lower/step_125_shot_2_sv_42_3281_W.png")
+    im_cq_165 = load_src(f"{SVR}/scout1_lower/step_165_shot_1_sv_42_3285_W_our_city.png")
+    im_rk_184 = load_src(f"{SVR}/scout1_upper/step_184.png")
+    im_cg_184 = load_src(f"{SVR}/scout1_upper/step_184_shot_1_recap_09_cream_shopping_gallery.png")
+    im_ah_161 = load_src(f"{SVR}/scout1_lower/step_161_shot_1_sv_42_3271_E_apart_hotel.png")
+    im_lk_49 = load_src(f"{SVC}/sv_49_imereti_sq_credo_bank_frontal.png")
+
+    # 1. hero.mertskhaliGlassTower (emerald-green curtain-wall glass w/ clean charcoal spandrels, ZERO Google watermark!)
+    mgt_band = warp_quad(im_mk_north, [(420, 146), (824, 114), (824, 344), (420, 354)], (512, 256))
+    # Clean Google watermark on bottom charcoal spandrel (x=150..360, y=195..256) using clean left charcoal spandrel!
+    mgt_sp_clean = mgt_band.crop((14, 198, 152, 256)).resize((226, 62), Image.BICUBIC)
+    mgt_band = paste_feathered(mgt_band, mgt_sp_clean, (148, 194, 374, 256), feather=8)
+    mgt_full = Image.new("RGB", (512, 512))
+    mgt_full.paste(mgt_band, (0, 0))
+    mgt_full.paste(ImageOps.mirror(mgt_band), (0, 256))
+    facs["mertskhaliGlassTower"] = make_midpier_seamless(
+        normalize_daylight(mgt_full, target_luma=112, contrast=1.16, color=1.18), (512, 512), overlap_frac=0.06
+    )
+
+    # 2. hero.mertskhaliDailyGround (cream stone piers + crisp green "დეილი / DAILY" supermarket storefront!)
+    mdg = warp_quad(im_mk_daily, [(844, 412), (1326, 368), (1326, 560), (844, 578)], (1024, 384))
+    # Clean blue payment terminal box (x=428..560, y=214..384) & car roofs (y=246..384) cleanly from glass above!
+    mdg_glass_bay = mdg.crop((570, 148, 720, 242)).resize((146, 174), Image.BICUBIC)
+    mdg = paste_feathered(mdg, mdg_glass_bay, (424, 210, 570, 384), feather=8)
+    mdg_ext = mdg.crop((0, 152, 1024, 244)).resize((1024, 142), Image.BICUBIC)
+    mdg = paste_feathered(mdg, mdg_ext, (0, 242, 1024, 384), feather=10)
+    facs["mertskhaliDailyGround"] = normalize_daylight(mdg, target_luma=132, contrast=1.14, color=1.14)
+
+    # 3. hero.mertskhaliNorthStone (cream rusticated stone + green glass slits over sculpted dark rock "ხვამლი"!)
+    mns_top = warp_quad(im_mk_north, [(844, 42), (1332, 22), (1332, 322), (844, 344)], (1024, 300))
+    mns_bot = warp_quad(im_mk_north, [(844, 344), (1332, 322), (1332, 488), (844, 496)], (1024, 212))
+    rock_patch = mns_bot.crop((460, 88, 690, 198)).resize((196, 84), Image.BICUBIC)
+    mns_bot = paste_feathered(mns_bot, rock_patch, (0, 128, 196, 212), feather=10)
+    mns_full = Image.new("RGB", (1024, 512))
+    mns_full.paste(mns_top, (0, 0))
+    mns_full.paste(mns_bot, (0, 300))
+    facs["mertskhaliNorthStone"] = make_midpier_seamless(
+        normalize_daylight(mns_full, target_luma=142, contrast=1.12, color=1.04), (1024, 512), overlap_frac=0.05
+    )
+
+    # 4. hero.tsereteli1WhiteHall (left white arched pavilion "ფქვილი-საო" + right 4-bay white glass hall over basalt plinth)
+    t1_left = warp_quad(im_ts1_125, [(264, 322), (570, 336), (570, 520), (264, 514)], (340, 384))
+    t1_right = warp_quad(im_ts1_125, [(570, 314), (1288, 314), (1288, 536), (570, 536)], (684, 384))
+    basalt_clean = t1_right.crop((16, 316, 304, 382)).resize((292, 66), Image.BICUBIC)
+    t1_right = paste_feathered(t1_right, basalt_clean, (392, 318, 684, 384), feather=8)
+    t1_full = Image.new("RGB", (1024, 384))
+    t1_full.paste(t1_left, (0, 0))
+    t1_full.paste(t1_right, (340, 0))
+    facs["tsereteli1WhiteHall"] = normalize_daylight(t1_full, target_luma=152, contrast=1.10, color=1.02)
+
+    # 5. hero.chveniQalaqi (2F cantilevered emerald glass w/ crisp gold "ჩვენი ქალაქი" + 1F warm red brick w/ timber tavern windows & honey-oak door!)
+    # Upper 2F cantilevered green glass curtain wall (100% inside source frame, crisp gold lettering!)
+    cq_top = warp_quad(im_cq_165, [(180, 290), (1350, 18), (1364, 348), (184, 420)], (1024, 268))
+    # Clean top-right Share button corner (x=966..1024, y=0..48) using adjacent pure glass strip!
+    cq_tr_clean = cq_top.crop((896, 0, 960, 52))
+    cq_top = paste_feathered(cq_top, cq_tr_clean, (960, 0, 1024, 52), feather=6)
+    # Clean ALL bottom palm tips strictly BELOW the gold "ჩვენი ქალაქი" lettering (y=182..268)!
+    cq_glass_pure = cq_top.crop((72, 178, 272, 268))
+    for gx0, gx1 in [(416, 560), (554, 720), (714, 876), (870, 1016)]:
+        ref_band = cq_top.crop((gx0, 128, gx1, 184))
+        src_p = cq_glass_pure if (((gx0 // 150) % 2) == 0) else ImageOps.mirror(cq_glass_pure)
+        patch = match_luma(src_p.resize((gx1 - gx0, 88), Image.BICUBIC), ref_band, 0.58)
+        cq_top = paste_feathered(cq_top, patch, (gx0, 180, gx1, 268), feather=10)
+
+    # Lower 1F pure Georgian terracotta-red running-bond brick wall (strictly inside palm-free zone x=800..866!)
+    cq_brick_raw = warp_quad(im_cq_165, [(800, 456), (866, 446), (866, 558), (800, 562)], (128, 208))
+    cq_brick_tile = make_midpier_seamless(
+        flatten_illumination(cq_brick_raw, (166, 94, 66), blur_radius=20, detail_gain=1.24, max_dev=30.0, chroma_keep=0.65),
+        (128, 208),
+        overlap_frac=0.16,
+    )
+    cq_gf = Image.new("RGB", (1024, 244), (156, 92, 66))
+    for bx in range(0, 1024, 128):
+        piece = cq_brick_tile if ((bx // 128) % 2 == 0) else ImageOps.mirror(cq_brick_tile)
+        cq_gf.paste(piece, (bx, 4))
+    # Authentic river-cobble stone base plinth along bottom 36px (pure stone, ZERO palm trunks!)
+    cq_plinth_raw = warp_quad(im_cq_165, [(776, 568), (924, 574), (924, 610), (776, 602)], (256, 36))
+    cq_plinth_tile = make_midpier_seamless(cq_plinth_raw, (256, 36), overlap_frac=0.12)
+    for px0 in range(0, 1024, 256):
+        cq_gf.paste(cq_plinth_tile if ((px0 // 256) % 2 == 0) else ImageOps.mirror(cq_plinth_tile), (px0, 208))
+    # Dark underside soffit & cast shadow from cantilevered 2F green-glass overhang (y=0..22 of ground floor)
+    gfp = cq_gf.load()
+    for ly in range(24):
+        sh = 0.42 + 0.58 * (ly / 24.0)
+        for lx in range(1024):
+            r, g, b = gfp[lx, ly]
+            gfp[lx, ly] = (int(r * sh), int(g * sh), int(b * sh))
+    gfd = ImageDraw.Draw(cq_gf)
+    gfd.rectangle([0, 0, 1024, 6], fill=(78, 72, 66))
+    gfd.rectangle([0, 205, 1024, 209], fill=(96, 86, 76))
+
+    # Sample clean real honey-oak wood grain directly from lower unobstructed panel of the real doorway!
+    oak_raw = warp_quad(im_cq_165, [(1132, 548), (1188, 544), (1188, 594), (1132, 596)], (128, 128))
+    oak_grain = flatten_illumination(oak_raw, (158, 102, 54), blur_radius=14, detail_gain=1.25, max_dev=22.0, chroma_keep=0.45)
+
+    # 3 crisp warm honey-oak framed Georgian tavern shop windows (matching step_165_shot_1!)
+    for wx0 in (68, 294, 520):
+        wx1, wy0, wy1 = wx0 + 160, 38, 174
+        # Recessed brick reveal shadow + dark stone sill
+        gfd.rectangle([wx0 - 4, wy0 - 4, wx1 + 4, wy1 + 4], fill=(64, 38, 26))
+        gfd.rectangle([wx0 - 8, wy1 + 2, wx1 + 8, wy1 + 12], fill=(166, 152, 134), outline=(82, 72, 62), width=1)
+        # Outer warm timber window frame
+        gfd.rectangle([wx0, wy0, wx1, wy1], fill=(122, 72, 36), outline=(58, 34, 18), width=2)
+        # Glazed dark tavern window pane with warm golden interior cafe glow & subtle glass sheen
+        gx0, gy0, gx1, gy1 = wx0 + 10, wy0 + 10, wx1 - 10, wy1 - 10
+        for py in range(gy0, gy1):
+            ty = (py - gy0) / max(1, gy1 - gy0)
+            for px in range(gx0, gx1):
+                tx = (px - gx0) / max(1, gx1 - gx0)
+                # Warm amber interior lamp glow toward center-lower + cool sky reflection upper-left
+                glow = max(0.0, 1.0 - ((tx - 0.5) ** 2 * 2.2 + (ty - 0.62) ** 2 * 2.4))
+                refl = max(0.0, 0.24 - 0.35 * abs((tx * 0.7 + ty * 0.5) - 0.42))
+                cr = 26 + glow * 88 + refl * 48
+                cg = 28 + glow * 58 + refl * 64
+                cb = 26 + glow * 22 + refl * 58
+                gfp[px, py] = _clamp_rgb(cr, cg, cb)
+        # Crisp Georgian wooden window muntin bars (upper transom + vertical center mullion)
+        gfd.rectangle([(gx0 + gx1) // 2 - 4, gy0, (gx0 + gx1) // 2 + 4, gy1], fill=(116, 68, 34), outline=(54, 30, 16), width=1)
+        gfd.rectangle([gx0, gy0 + 30, gx1, gy0 + 38], fill=(116, 68, 34), outline=(54, 30, 16), width=1)
+        # Subtle warm brick header accent above window
+        gfd.rectangle([wx0 - 4, wy0 - 10, wx1 + 4, wy0 - 4], fill=(138, 72, 48))
+
+    # Grand carved honey-oak Georgian paneled tavern entrance doorway + 4-pane glazed transom (x=766..950, y=14..240)!
+    dx0, dy0, dx1, dy1 = 766, 14, 950, 238
+    gfd.rectangle([dx0 - 6, dy0 - 4, dx1 + 6, dy1 + 4], fill=(56, 34, 20))
+    # Paste real honey-oak grain across full doorway frame & panels
+    cq_gf.paste(oak_grain.resize((dx1 - dx0, dy1 - dy0), Image.BICUBIC), (dx0, dy0))
+    gfd.rectangle([dx0, dy0, dx1, dy1], outline=(72, 42, 22), width=5)
+    # Upper 4-pane glazed wood-mullioned transom window above the door (y=22..64)
+    for ti in range(4):
+        tx0 = dx0 + 12 + ti * 41
+        tx1 = tx0 + 35
+        gfd.rectangle([tx0, dy0 + 8, tx1, dy0 + 48], fill=(42, 46, 40), outline=(74, 44, 22), width=2)
+        gfd.rectangle([tx0 + 4, dy0 + 14, tx1 - 4, dy0 + 42], fill=(78, 64, 40))
+    # Horizontal timber transom beam
+    gfd.rectangle([dx0 + 4, dy0 + 52, dx1 - 4, dy0 + 62], fill=(104, 62, 30), outline=(58, 34, 18), width=2)
+    # Recessed double-height beveled oak tavern door leaf w/ decorative top arched glaze & bottom raised panels
+    gfd.rectangle([dx0 + 14, dy0 + 68, dx1 - 14, dy1 - 6], outline=(82, 48, 24), width=4)
+    # Upper arched glass insert in tavern door
+    gfd.rounded_rectangle([dx0 + 32, dy0 + 80, dx1 - 32, dy0 + 146], radius=18, fill=(58, 46, 30), outline=(88, 52, 26), width=4)
+    gfd.line([((dx0 + dx1) // 2, dy0 + 82), ((dx0 + dx1) // 2, dy0 + 144)], fill=(96, 58, 28), width=4)
+    gfd.line([(dx0 + 34, dy0 + 114), (dx1 - 34, dy0 + 114)], fill=(96, 58, 28), width=4)
+    # Two lower carved raised honey-oak panels
+    gfd.rectangle([dx0 + 30, dy0 + 160, (dx0 + dx1) // 2 - 6, dy1 - 18], outline=(86, 50, 24), width=3)
+    gfd.rectangle([(dx0 + dx1) // 2 + 6, dy0 + 160, dx1 - 30, dy1 - 18], outline=(86, 50, 24), width=3)
+    # Brass Georgian door handle & stone entry threshold
+    gfd.rectangle([dx0 + 22, dy0 + 142, dx0 + 30, dy0 + 168], fill=(214, 174, 82), outline=(92, 68, 26), width=1)
+    gfd.rectangle([dx0 - 12, dy1 - 2, dx1 + 12, 244], fill=(184, 178, 166), outline=(102, 96, 86), width=2)
+
+    # Subtle wrought-iron exterior tavern sconces between bays
+    for sx in (260, 486, 730):
+        gfd.rectangle([sx - 5, 58, sx + 5, 78], fill=(36, 36, 38))
+        gfd.ellipse([sx - 6, 62, sx + 6, 76], fill=(238, 198, 112), outline=(44, 42, 40), width=2)
+
+    cq = Image.new("RGB", (1024, 512))
+    cq.paste(cq_top, (0, 0))
+    cq.paste(cq_gf, (0, 268))
+    facs["chveniQalaqi"] = normalize_daylight(cq, target_luma=138, contrast=1.12, color=1.10)
+
+    # 6. hero.roko2Hardware (3F "შპს როკო 2" hardware store — ZERO dark awning/UI corners!)
+    rk_left = warp_quad(im_rk_184, [(96, 178), (542, 46), (538, 594), (168, 548)], (704, 512))
+    # Sample strictly pure silver 2F curtain glass (y=102..224, below roof awning & Google card!)
+    rk_glass_clean = rk_left.crop((518, 102, 696, 224))
+    for gx0 in (0, 176, 352, 528):
+        patch = rk_glass_clean if ((gx0 // 176) % 2 == 0) else ImageOps.mirror(rk_glass_clean)
+        rk_left = paste_feathered(rk_left, patch.resize((178, 218), Image.BICUBIC), (gx0, 0, min(704, gx0 + 178), 218), feather=6)
+    rk_right = warp_quad(im_rk_184, [(542, 46), (722, 220), (718, 526), (538, 594)], (320, 512))
+    rk_full = Image.new("RGB", (1024, 512))
+    rk_full.paste(rk_left, (0, 0))
+    rk_full.paste(rk_right, (704, 0))
+    rkd = ImageDraw.Draw(rk_full)
+    rkd.rectangle([710, 250, 1014, 320], fill=(28, 32, 36), outline=(186, 192, 196), width=2)
+    f_rk1 = load_georgian_font(20, bold=True)
+    f_rk2 = load_georgian_font(28, bold=True)
+    rkd.text((862, 268), "სამშენებლო მასალები", fill=(232, 226, 212), font=f_rk1, anchor="mm")
+    rkd.text((862, 298), "შპს როკო 2", fill=(248, 202, 74), font=f_rk2, anchor="mm")
+    facs["roko2Hardware"] = normalize_daylight(rk_full, target_luma=148, contrast=1.12, color=1.06)
+
+    # 7. hero.creamShoppingGallery (Neoclassical Cream Stone Shopping Gallery "CHARM" / "TOY STORE", ZERO trees/reversed text!)
+    cg_l = warp_quad(im_rk_184, [(788, 326), (998, 328), (998, 504), (788, 504)], (340, 384))
+    cg_pil = cg_l.crop((20, 216, 76, 380))
+    cg_l = paste_feathered(cg_l, cg_pil, (242, 220, 298, 384), feather=8)
+    # Clean tiny green tree corner top-right of cg_l (x=250..340, y=0..80) using clean left dentil cornice!
+    cg_corn = cg_l.crop((14, 0, 108, 86))
+    cg_l = paste_feathered(cg_l, cg_corn, (246, 0, 340, 86), feather=8)
+    cg_c = warp_quad(im_cg_184, [(590, 336), (878, 336), (878, 514), (590, 514)], (424, 384))
+    # Clean tree tips at top-left (x=0..90) and top-right (x=330..424) of cg_c using clean center cornice (x=140..280)
+    cg_ccorn = cg_c.crop((140, 0, 280, 92))
+    cg_c = paste_feathered(cg_c, cg_ccorn.resize((96, 92), Image.BICUBIC), (0, 0, 96, 92), feather=8)
+    cg_c = paste_feathered(cg_c, cg_ccorn.resize((96, 92), Image.BICUBIC), (328, 0, 424, 92), feather=8)
+    cg_r = ImageOps.mirror(cg_l).resize((260, 384), Image.BICUBIC)
+    # Cover reversed "CHARM" text on right bay cleanly with cream neoclassical frieze!
+    cg_frieze = cg_l.crop((16, 100, 96, 146)).resize((112, 42), Image.BICUBIC)
+    cg_r = paste_feathered(cg_r, cg_frieze, (74, 108, 186, 150), feather=6)
+    cg_full = Image.new("RGB", (1024, 384))
+    cg_full.paste(cg_l, (0, 0))
+    cg_full.paste(match_luma(cg_c, cg_l, 0.55), (340, 0))
+    cg_full.paste(cg_r, (764, 0))
+    facs["creamShoppingGallery"] = normalize_daylight(cg_full, target_luma=154, contrast=1.10, color=1.02)
+
+    # 8. hero.apartHotelTskaltubo (4F concrete structural shell + dark-green perimeter banner fence!)
+    ah_mid = warp_quad(im_ah_161, [(24, 214), (558, 222), (554, 480), (16, 476)], (1024, 276))
+    ah_top = ah_mid.crop((0, 0, 1024, 134))
+    ah_fence = warp_quad(im_ah_161, [(14, 476), (554, 480), (554, 606), (14, 608)], (1024, 102))
+    ah_full = Image.new("RGB", (1024, 512))
+    ah_full.paste(ah_top, (0, 0))
+    ah_full.paste(ah_mid, (0, 134))
+    ah_full.paste(ah_fence, (0, 410))
+    facs["apartHotelTskaltubo"] = make_midpier_seamless(
+        normalize_daylight(ah_full, target_luma=132, contrast=1.14, color=1.04), (1024, 512), overlap_frac=0.05
+    )
+
+    # 9. hero.lukaMagiguga (2F full-width glass commercial center "სუპერ მარკეტი ლუკა" & "MAGIGUGA", sv_49!)
+    lk = warp_quad(im_lk_49, [(494, 294), (944, 286), (944, 422), (494, 420)], (1024, 384))
+    lk_bot = lk.crop((40, 256, 980, 322)).resize((940, 64), Image.BICUBIC)
+    lk = paste_feathered(lk, lk_bot, (40, 320, 980, 384), feather=8)
+    facs["lukaMagiguga"] = normalize_daylight(lk, target_luma=144, contrast=1.14, color=1.10)
+
+    # 10. hero.brickNeoclassicalSide (clean red-brick & cream limestone neoclassical side/rear elevation!)
+    bns_w = warp_quad(im_bn_s, [(416, 128), (668, 104), (668, 418), (416, 416)], (256, 512))
+    bns_c = warp_quad(im_bn_s, [(714, 96), (1066, 58), (1066, 418), (714, 420)], (256, 512))
+    bns_full = Image.new("RGB", (512, 512))
+    bns_full.paste(bns_w, (0, 0))
+    bns_full.paste(match_luma(bns_c, bns_w, 0.50), (256, 0))
+    facs["brickNeoclassicalSide"] = make_midpier_seamless(
+        normalize_daylight(bns_full, target_luma=146, contrast=1.12, color=1.06), (512, 512), overlap_frac=0.06
+    )
+
+    # --- B. Named P0 Perimeter Landmarks (13 new hero facades) ---
+    im_sp_vault = load_src(f"{SVR}/scout3_park_rustaveli/step_31_shot_1.png")
+    im_argo = load_src(f"{SVR}/scout3_park_rustaveli/step_36_shot_2.png")
+    im_plaza = load_src(f"{SVR}/scout3_park_rustaveli/step_81.png")
+    im_cult = load_src(f"{SVR}/scout3_park_rustaveli/step_24.png")
+    im_barat = load_src(f"{SVR}/scout3_park_rustaveli/step_50.png")
+    im_retro = load_src(f"{SVR}/scout3_park_rustaveli/step_31.png")
+    im_iveria = load_src(f"{SVR}/scout2_stadium_lake/step_60_shot_2_sv_iveria_facade.png")
+    im_geolog = load_src(f"{SVR}/scout3_park_rustaveli/step_60_shot_1.png")
+    im_geolog_det = load_src(f"{SVR}/scout3_park_rustaveli/step_55_shot_2.png")
+    im_gelati1 = load_src(f"{SVR}/scout3_park_rustaveli/step_67_shot_1.png")
+    im_sinatle = load_src(f"{SVR}/scout3_park_rustaveli/step_31_shot_2.png")
+
+    # 11. hero.sportsCentreVault (pure silver-ribbed scalloped barrel-vault metal roof tiles, ZERO seam!)
+    scv_raw = warp_quad(im_sp_vault, [(236, 204), (762, 202), (788, 282), (192, 284)], (512, 256))
+    scv_flat = flatten_illumination(scv_raw, (186, 190, 194), blur_radius=20, detail_gain=1.32, max_dev=32.0, chroma_keep=0.18)
+    scv_full = blend_bands_vertical([scv_flat, scv_flat, scv_flat], overlap=48, mean_rgb=(186, 190, 194)).crop((0, 0, 512, 512))
+    scv_full = variance_preserving_wrap_y(
+        blend_bands_vertical([scv_flat, scv_flat, scv_flat], overlap=48, mean_rgb=(186, 190, 194)).crop((0, 0, 512, 608)),
+        512, (186, 190, 194),
+    )
+    scv_full = variance_preserving_wrap_x(
+        blend_bands_horizontal([scv_full, scv_full.crop((0, 0, 192, 512))], overlap=96, mean_rgb=(186, 190, 194)),
+        512, (186, 190, 194),
+    )
+    facs["sportsCentreVault"] = normalize_daylight(scv_full, target_luma=178, contrast=1.18, color=0.86)
+
+    # 12. hero.sportsCentreGlass (emerald-green curtain-wall glass entrance atrium w/ crisp white aluminum mullions!)
+    scg_pane = warp_quad(im_mk_north, [(430, 182), (814, 152), (814, 294), (430, 304)], (512, 512))
+    scg_pane = normalize_daylight(scg_pane, target_luma=118, contrast=1.16, color=1.22)
+    scgd = ImageDraw.Draw(scg_pane)
+    for mx in (0, 128, 256, 384):
+        scgd.rectangle([mx, 0, mx + 8, 512], fill=(220, 224, 226))
+        scgd.rectangle([mx + 8, 0, mx + 10, 512], fill=(64, 72, 74))
+    for my in (0, 168, 336):
+        scgd.rectangle([0, my, 512, my + 8], fill=(214, 220, 222))
+        scgd.rectangle([0, my + 8, 512, my + 11], fill=(56, 66, 68))
+    facs["sportsCentreGlass"] = scg_pane
+
+    # 13. hero.hotelArgo (4+1F hotel w/ wrought-iron balconies, curved blue glass corner, "HOTEL ARGO" & "MARKET"!)
+    argo = warp_quad(im_argo, [(195, 148), (754, 286), (754, 418), (170, 480)], (1024, 512))
+    argo_4f_fix = argo.crop((264, 0, 520, 124))
+    argo = paste_feathered(argo, argo_4f_fix, (0, 0, 256, 124), feather=8)
+    argo_gf_fix = argo.crop((80, 418, 400, 506)).resize((322, 88), Image.BICUBIC)
+    argo = paste_feathered(argo, argo_gf_fix, (608, 424, 930, 512), feather=10)
+    argod = ImageDraw.Draw(argo)
+    f_argo = load_georgian_font(26, bold=True)
+    argod.text((518, 16), "HOTEL ARGO", fill=(214, 56, 36), font=f_argo, anchor="mm")
+    facs["hotelArgo"] = normalize_daylight(argo, target_luma=148, contrast=1.12, color=1.10)
+
+    # 14. hero.tskaltuboPlaza (ivory-cream neoclassical hotel facade, wrought-iron Juliet balconies & ground arches!)
+    plz = warp_quad(im_plaza, [(430, 88), (692, 232), (682, 434), (420, 464)], (1024, 512))
+    plz_plinth = plz.crop((24, 464, 240, 492)).resize((1024, 30), Image.BICUBIC)
+    plz = paste_feathered(plz, plz_plinth, (0, 482, 1024, 512), feather=6)
+    facs["tskaltuboPlaza"] = make_midpier_seamless(
+        normalize_daylight(plz, target_luma=162, contrast=1.10, color=1.02), (1024, 512), overlap_frac=0.06
+    )
+
+    # 15. hero.cultureCentre (Stalinist/Soviet modernist civic palace — ZERO trucks or shrubs at bottom!)
+    cc_wing = warp_quad(im_cult, [(780, 334), (892, 334), (892, 410), (780, 410)], (512, 512))
+    # Clean bottom 86px plinth cleanly with pale limestone masonry (no small shrubs or blue truck!)
+    cc_plinth = cc_wing.crop((24, 340, 200, 420)).resize((512, 88), Image.BICUBIC)
+    cc_wing = paste_feathered(cc_wing, cc_plinth, (0, 424, 512, 512), feather=10)
+    cc_full = Image.new("RGB", (1024, 512))
+    cc_full.paste(cc_wing, (0, 0))
+    cc_full.paste(ImageOps.mirror(cc_wing), (512, 0))
+    facs["cultureCentre"] = make_midpier_seamless(
+        normalize_daylight(cc_full, target_luma=160, contrast=1.10, color=0.95), (1024, 512), overlap_frac=0.06
+    )
+
+    # 16. hero.churchLimestone (Transfiguration Church PURE warm cream dressed Georgian limestone ashlar, ZERO arch ghosting!)
+    CHURCH_RGB = (218, 212, 194)
+    chl_base = flatten_illumination(
+        ashlar_wall, CHURCH_RGB, blur_radius=20, detail_gain=1.18, max_dev=18.0, chroma_keep=0.22
+    )
+    chl_raw_grain = flatten_illumination(
+        warp_quad(im_ch45, [(638, 238), (694, 238), (694, 276), (638, 276)], (512, 512)),
+        CHURCH_RGB, blur_radius=14, detail_gain=1.05, max_dev=14.0, chroma_keep=0.22,
+    )
+    chl_tile = make_seamless_tile(Image.blend(chl_base, chl_raw_grain, 0.42), (512, 512), mode="offset_blend")
+    # Crisp Georgian dressed ashlar limestone mortar courses (8 horizontal courses x 4 staggered blocks)
+    chp = chl_tile.load()
+    rng_ch = random.Random(7988)
+    block_tones = [rng_ch.uniform(-6.0, 6.0) for _ in range(32)]
+    for ri in range(8):
+        jy = ri * 64
+        xoff = 64 if (ri % 2 == 1) else 0
+        for ci in range(4):
+            dt = block_tones[ri * 4 + ci]
+            bx0 = (ci * 128 + xoff) % 512
+            for dy in range(64):
+                yy = (jy + dy) % 512
+                for dx in range(128):
+                    xx = (bx0 + dx) % 512
+                    r, g, b = chp[xx, yy]
+                    chp[xx, yy] = _clamp_rgb(r + dt, g + dt * 0.96, b + dt * 0.88)
+    for ri in range(8):
+        jy = ri * 64
+        for x in range(512):
+            for dy, d in [(-1, -11), (0, -22), (1, +6)]:
+                yy = (jy + dy) % 512
+                r, g, b = chp[x, yy]
+                chp[x, yy] = _clamp_rgb(r + d, g + d, b + d)
+        xoff = 64 if (ri % 2 == 1) else 0
+        for ci in range(4):
+            jx = (ci * 128 + xoff) % 512
+            for y in range(jy, jy + 64):
+                for dx, d in [(-1, -10), (0, -20), (1, +5)]:
+                    xx = (jx + dx) % 512
+                    r, g, b = chp[xx, y]
+                    chp[xx, y] = _clamp_rgb(r + d, g + d, b + d)
+    facs["churchLimestone"] = adjust_exact_mean(chl_tile, CHURCH_RGB)
+
+    # 17. hero.sanatoriumIveria (1962 Stalinist Empire ochre/cream 3F arched colonnade, step_60_shot_2!)
+    iv_raw = warp_quad(im_iveria, [(622, 178), (924, 174), (924, 344), (622, 344)], (1024, 512))
+    facs["sanatoriumIveria"] = make_midpier_seamless(
+        normalize_daylight(iv_raw, target_luma=152, contrast=1.12, color=1.06), (1024, 512), overlap_frac=0.06
+    )
+
+    # 18. hero.sanatoriumGeolog (1950s weathered ochre/grey 4F balcony sanatorium — ZERO sky/bushes!)
+    geo_raw = warp_quad(im_geolog, [(562, 310), (702, 286), (702, 370), (562, 374)], (512, 512))
+    geo_stone = warp_quad(im_geolog_det, [(764, 72), (960, 50), (960, 170), (764, 180)], (512, 512))
+    geo_crisp = inject_micro_grain(geo_raw, geo_stone, strength=0.42)
+    geo_full = Image.new("RGB", (1024, 512))
+    geo_full.paste(geo_crisp, (0, 0))
+    geo_full.paste(ImageOps.mirror(geo_crisp), (512, 0))
+    facs["sanatoriumGeolog"] = make_midpier_seamless(
+        normalize_daylight(geo_full, target_luma=144, contrast=1.14, color=1.00), (1024, 512), overlap_frac=0.06
+    )
+
+    # 19. hero.sanatoriumGelati (unified golden-ochre Stalinist Empire arched loggia colonnade — ZERO seam/sky!)
+    gel_wing = warp_quad(im_gelati1, [(482, 326), (620, 310), (620, 396), (482, 398)], (512, 512))
+    gel_warm = tint_stucco_keep_windows(gel_wing, (216, 186, 138), blend_strength=0.48)
+    gel_full = Image.new("RGB", (1024, 512))
+    gel_full.paste(gel_warm, (0, 0))
+    gel_full.paste(ImageOps.mirror(gel_warm), (512, 0))
+    facs["sanatoriumGelati"] = make_midpier_seamless(
+        normalize_daylight(gel_full, target_luma=148, contrast=1.14, color=1.08), (1024, 512), overlap_frac=0.06
+    )
+
+    # 20. hero.sanatoriumSinatle (clean pale-cream Soviet modernist sanatorium elevation — ZERO gatehouse/trees!)
+    sin_wing = warp_quad(im_sinatle, [(842, 336), (1050, 326), (1050, 412), (842, 412)], (512, 512))
+    sin_full = Image.new("RGB", (1024, 512))
+    sin_full.paste(sin_wing, (0, 0))
+    sin_full.paste(ImageOps.mirror(sin_wing), (512, 0))
+    facs["sanatoriumSinatle"] = make_midpier_seamless(
+        normalize_daylight(sin_full, target_luma=158, contrast=1.12, color=1.00), (1024, 512), overlap_frac=0.06
+    )
+
+    # 21. hero.parkHotelRear (clean sunlit taupe-cream 2F hotel side/rear elevation — ZERO hedge/conifers!)
+    phr_upper = facs["parkHotel"].crop((0, 0, 512, 304)).resize((512, 256), Image.BICUBIC)
+    phr_lower = ImageOps.mirror(phr_upper)
+    phr_full = Image.new("RGB", (512, 512))
+    phr_full.paste(phr_upper, (0, 0))
+    phr_full.paste(phr_lower, (0, 256))
+    # Subtle taupe-cream belt course between 1F & 2F
+    phrd = ImageDraw.Draw(phr_full)
+    phrd.rectangle([0, 248, 512, 260], fill=(198, 194, 186))
+    phrd.rectangle([0, 260, 512, 264], fill=(132, 130, 124))
+    facs["parkHotelRear"] = make_midpier_seamless(
+        normalize_daylight(phr_full, target_luma=156, contrast=1.08, color=0.98), (512, 512), overlap_frac=0.06
+    )
+
+    # 22. hero.baratashviliCivic (Baratashvili South white concrete & terracotta-orange ribbon-window civic bldg!)
+    bar_conc = warp_quad(im_barat, [(622, 114), (718, 120), (718, 456), (622, 456)], (512, 512))
+    bar_flat = flatten_illumination(bar_conc, (212, 214, 210), blur_radius=24, detail_gain=1.15, max_dev=18.0, chroma_keep=0.20)
+    bar_full = Image.new("RGB", (1024, 512))
+    bar_full.paste(bar_flat, (0, 0))
+    bar_full.paste(ImageOps.mirror(bar_flat), (512, 0))
+    bd = ImageDraw.Draw(bar_full)
+    for sy in (56, 206, 356):
+        bd.rectangle([0, sy, 1024, sy + 72], fill=(42, 50, 56))
+        for bx in range(0, 1024, 128):
+            bd.rectangle([bx + 6, sy + 6, bx + 92, sy + 66], fill=(56, 70, 78), outline=(172, 178, 180), width=2)
+            bd.line([(bx + 49, sy + 6), (bx + 49, sy + 66)], fill=(158, 164, 168), width=2)
+            bd.rectangle([bx + 94, sy + 4, bx + 124, sy + 68], fill=(182, 84, 54))
+        bd.rectangle([0, sy + 72, 1024, sy + 80], fill=(142, 146, 144))
+    bar_full = inject_micro_grain(bar_full, bar_flat.resize((1024, 512), Image.BICUBIC), strength=0.35)
+    facs["baratashviliCivic"] = make_midpier_seamless(
+        normalize_daylight(bar_full, target_luma=152, contrast=1.10, color=1.04), (1024, 512), overlap_frac=0.04
+    )
+
+    # 23. hero.cafeRetroNk (coral-orange & cream Stalinist arched colonnade pavilion next to Hotel Argo, step_31!)
+    cr_wing = warp_quad(im_retro, [(36, 344), (318, 308), (318, 434), (36, 444)], (512, 384))
+    cr_w_fix = cr_wing.crop((292, 230, 504, 340)).resize((294, 106), Image.BICUBIC)
+    cr_wing = paste_feathered(cr_wing, cr_w_fix, (0, 278, 294, 384), feather=10)
+    cr_arch = warp_quad(im_retro, [(320, 212), (594, 294), (594, 440), (320, 462)], (512, 384))
+    cr_a_fix = cr_arch.crop((68, 250, 238, 366)).resize((276, 112), Image.BICUBIC)
+    cr_arch = paste_feathered(cr_arch, cr_a_fix, (236, 272, 512, 384), feather=10)
+    cr_comb = Image.new("RGB", (1024, 384))
+    cr_comb.paste(cr_wing, (0, 0))
+    cr_comb.paste(match_luma(cr_arch, cr_wing, 0.65), (512, 0))
+    facs["cafeRetroNk"] = normalize_daylight(cr_comb, target_luma=138, contrast=1.16, color=1.10)
+
+    # --- C. 26 May Stadium & Cold Lake / Tsivi Tba (5 new hero facades) ---
+    im_st_sw = load_src(f"{SVR}/scout2_stadium_lake/step_109.png")
+    im_st_sw_wall = load_src(f"{SVR}/scout2_stadium_lake/step_100_shot_3_stadium_sw_curved_pavilion.png")
+    im_st_wall = load_src(f"{SVR}/scout2_stadium_lake/step_60_shot_1_sv_stadium_nw_stand.png")
+    im_lk_rest = load_src(f"{SVR}/scout2_stadium_lake/step_72_shot_2_lakeside_photo_5.png")
+    im_wp_deck = load_src(f"{SVR}/scout2_stadium_lake/step_82.png")
+
+    # 24. hero.stadiumSwPavilion (clean warm cream neoclassical 2F arched stucco pavilion — ZERO foreshortened streaks/rubble!)
+    # Sample pure unstretched sunlit warm cream stucco directly from the SW Stadium Pavilion's own close-up side wall (step_100_shot_3)!
+    st_cream_raw = warp_quad(im_st_sw_wall, [(748, 120), (1236, 62), (1236, 386), (748, 396)], (512, 512))
+    st_cream = make_seamless_tile(
+        flatten_illumination(st_cream_raw, (226, 218, 200), blur_radius=26, detail_gain=1.18, max_dev=18.0, chroma_keep=0.35),
+        (512, 512),
+        mode="offset_blend",
+    )
+    st_terra = flatten_illumination(st_cream_raw, (194, 152, 124), blur_radius=24, detail_gain=1.15, max_dev=18.0, chroma_keep=0.35)
+    st_shade = flatten_illumination(st_cream_raw, (176, 168, 152), blur_radius=24, detail_gain=1.12, max_dev=16.0, chroma_keep=0.30)
+
+    # Assemble 4 symmetrical 256px neoclassical curved-pavilion bays (1024x512, exact pier-to-pier horizontal wrap!)
+    ssw = Image.new("RGB", (1024, 512))
+    ssw.paste(st_cream, (0, 0))
+    ssw.paste(ImageOps.mirror(st_cream), (512, 0))
+
+    # Upper 2F recessed warm dusty-terracotta arched loggia band (y=40..230) & shadowed ground colonnade backing (y=260..476)
+    ssw.paste(st_terra.crop((0, 0, 512, 190)), (0, 40))
+    ssw.paste(ImageOps.mirror(st_terra.crop((0, 0, 512, 190))), (512, 40))
+    ssw.paste(st_shade.crop((0, 120, 512, 336)), (0, 260))
+    ssw.paste(ImageOps.mirror(st_shade.crop((0, 120, 512, 336))), (512, 260))
+
+    sd = ImageDraw.Draw(ssw)
+    sp = ssw.load()
+
+    # Soft cast shadow under entablature cornice (y=40..58) & under 2F belt course into ground colonnade (y=260..308)
+    for y in range(40, 58):
+        f = 0.72 + 0.28 * ((y - 40) / 18.0)
+        for x in range(1024):
+            r, g, b = sp[x, y]
+            sp[x, y] = (int(r * f), int(g * f), int(b * f))
+    for y in range(260, 316):
+        f = 0.62 + 0.38 * ((y - 260) / 56.0)
+        for x in range(1024):
+            r, g, b = sp[x, y]
+            sp[x, y] = (int(r * f), int(g * f), int(b * f))
+
+    # Draw 4 rhythmic neoclassical bays: tall round-arched 2F multi-pane windows + clean ground colonnade portals!
+    for bay in range(4):
+        bx0 = bay * 256
+        cx = bx0 + 128
+
+        # --- Upper 2F tall round-arched neoclassical window ---
+        wx0, wx1 = cx - 70, cx + 70
+        w_spring = 122  # springline of semicircular arch (r = 70 -> crown at y = 52)
+        wy1 = 220
+        # Cream classical molded archivolt frame & sill around arch
+        sd.pieslice([wx0 - 9, w_spring - 79, wx1 + 9, w_spring + 79], 180, 360, fill=(236, 230, 214), outline=(148, 138, 122), width=2)
+        sd.rectangle([wx0 - 9, w_spring, wx1 + 9, wy1 + 4], fill=(236, 230, 214), outline=(148, 138, 122), width=2)
+        # Classical cream keystone at arch crown
+        sd.polygon([(cx - 10, 44), (cx + 10, 44), (cx + 7, 62), (cx - 7, 62)], fill=(242, 236, 222), outline=(142, 132, 118))
+        # Dark recessed arched window glazing w/ subtle sky reflection & crisp Georgian muntins
+        sd.pieslice([wx0, w_spring - 70, wx1, w_spring + 70], 180, 360, fill=(44, 52, 58))
+        sd.rectangle([wx0, w_spring, wx1, wy1], fill=(44, 52, 58))
+        for py in range(w_spring - 68, wy1):
+            ty = (py - (w_spring - 68)) / max(1, wy1 - (w_spring - 68))
+            for px in range(wx0 + 2, wx1 - 2):
+                if py < w_spring:
+                    dx = px - cx
+                    dy = py - w_spring
+                    if dx * dx + dy * dy > 67 * 67:
+                        continue
+                tx = (px - wx0) / max(1, wx1 - wx0)
+                refl = max(0.0, 0.32 - 0.45 * abs((tx * 0.65 + ty * 0.55) - 0.38))
+                sky = (1.0 - ty) * 26.0
+                sp[px, py] = _clamp_rgb(38 + sky * 0.8 + refl * 68, 48 + sky * 0.95 + refl * 76, 56 + sky * 1.1 + refl * 84)
+        # Fine dark-bronze classical window mullions (vertical center + horizontal spring bar + radial fanlight bars)
+        sd.rectangle([cx - 3, w_spring - 68, cx + 3, wy1], fill=(32, 34, 36))
+        sd.rectangle([wx0, w_spring - 3, wx1, w_spring + 3], fill=(32, 34, 36))
+        sd.rectangle([wx0, w_spring + 48, wx1, w_spring + 52], fill=(32, 34, 36))
+        sd.line([(cx, w_spring), (cx - 50, w_spring - 48)], fill=(36, 38, 40), width=3)
+        sd.line([(cx, w_spring), (cx + 50, w_spring - 48)], fill=(36, 38, 40), width=3)
+        sd.arc([wx0, w_spring - 70, wx1, w_spring + 70], 180, 360, fill=(30, 32, 34), width=3)
+        # Classical molded cream window sill
+        sd.rectangle([wx0 - 14, wy1, wx1 + 14, wy1 + 8], fill=(238, 232, 218), outline=(136, 128, 114), width=1)
+
+        # --- Ground-floor shaded neoclassical colonnade portal / tall doorway ---
+        gx0, gx1 = cx - 52, cx + 52
+        gy0, gy1 = 298, 474
+        # Molded classical cream surround
+        sd.rectangle([gx0 - 8, gy0 - 10, gx1 + 8, gy1], fill=(208, 200, 184), outline=(126, 118, 106), width=2)
+        sd.rectangle([gx0 - 12, gy0 - 14, gx1 + 12, gy0 - 6], fill=(224, 216, 200), outline=(126, 118, 106), width=1)
+        # Recessed shaded dark-glass & timber pavilion doorway/window
+        sd.rectangle([gx0, gy0, gx1, gy1], fill=(56, 60, 62), outline=(40, 42, 44), width=2)
+        for py in range(gy0 + 4, gy1 - 2):
+            ty = (py - gy0) / max(1, gy1 - gy0)
+            for px in range(gx0 + 4, gx1 - 4):
+                shade = 1.0 - 0.25 * ty
+                sp[px, py] = _clamp_rgb(64 * shade, 68 * shade, 66 * shade)
+        sd.rectangle([cx - 3, gy0, cx + 3, gy1], fill=(168, 162, 150))
+        sd.rectangle([gx0, gy0 + 46, gx1, gy0 + 52], fill=(168, 162, 150))
+        sd.rectangle([gx0, gy1 - 54, gx1, gy1], fill=(116, 110, 100), outline=(74, 70, 64), width=2)
+
+    # Full-height neoclassical cream stucco pilasters at x=0, 256, 512, 768, 1024 (22px half-width -> 44px seamless pier!)
+    for px_c in (0, 256, 512, 768, 1024):
+        p0 = max(0, px_c - 22)
+        p1 = min(1024, px_c + 22)
+        pw = p1 - p0
+        if pw <= 0:
+            continue
+        # Paste real crisp cream stucco onto pilaster shaft (strictly inside [0, 512) bounds!)
+        sx0 = p0 % 400
+        ssw.paste(st_cream.crop((sx0, 0, sx0 + pw, 476)), (p0, 0))
+        # Subtle neoclassical recessed panel fluting & shadow bevels on pilasters
+        sd.rectangle([p0, 38, p1 - 1, 476], outline=(156, 148, 134), width=2)
+        if p0 + 8 < p1 - 8:
+            sd.rectangle([p0 + 8, 56, p1 - 9, 214], outline=(176, 168, 154), width=2)
+            sd.rectangle([p0 + 8, 276, p1 - 9, 460], outline=(176, 168, 154), width=2)
+        # Classical pilaster capitals & belt plinth blocks
+        sd.rectangle([max(0, p0 - 4), 38, min(1023, p1 + 3), 50], fill=(238, 232, 218), outline=(146, 138, 124), width=1)
+        sd.rectangle([max(0, p0 - 4), 258, min(1023, p1 + 3), 270], fill=(236, 230, 214), outline=(146, 138, 124), width=1)
+        sd.rectangle([max(0, p0 - 3), 462, min(1023, p1 + 2), 478], fill=(214, 206, 192), outline=(136, 128, 116), width=1)
+
+    # Molded classical cream entablature cornice (y=0..40) & mid-floor belt cornice (y=226..260)
+    ssw.paste(st_cream.crop((0, 0, 512, 40)), (0, 0))
+    ssw.paste(ImageOps.mirror(st_cream.crop((0, 0, 512, 40))), (512, 0))
+    sd.rectangle([0, 0, 1023, 12], fill=(240, 234, 220))
+    sd.rectangle([0, 12, 1023, 16], fill=(154, 146, 132))
+    sd.rectangle([0, 32, 1023, 38], fill=(236, 230, 214))
+    sd.rectangle([0, 38, 1023, 41], fill=(134, 126, 114))
+    # Subtle classical dentil rhythm under cornice
+    for dx in range(4, 1024, 16):
+        sd.rectangle([dx, 18, dx + 8, 28], fill=(238, 232, 218), outline=(168, 160, 146), width=1)
+
+    ssw.paste(st_cream.crop((0, 226, 512, 260)), (0, 226))
+    ssw.paste(ImageOps.mirror(st_cream.crop((0, 226, 512, 260))), (512, 226))
+    sd.rectangle([0, 226, 1023, 232], fill=(242, 236, 222))
+    sd.rectangle([0, 232, 1023, 236], fill=(154, 146, 132))
+    sd.rectangle([0, 254, 1023, 259], fill=(234, 228, 214))
+    sd.rectangle([0, 259, 1023, 262], fill=(122, 114, 102))
+
+    # Clean dressed warm pale-grey limestone base plinth (y=476..512, ZERO harsh black rock band!)
+    plinth_stone = flatten_illumination(st_cream_raw.crop((0, 0, 512, 36)), (182, 176, 164), blur_radius=14, detail_gain=1.22, max_dev=18.0, chroma_keep=0.22)
+    ssw.paste(plinth_stone, (0, 476))
+    ssw.paste(ImageOps.mirror(plinth_stone), (512, 476))
+    sd.rectangle([0, 474, 1023, 479], fill=(214, 208, 194), outline=(128, 122, 112), width=1)
+    for jx in range(0, 1024, 128):
+        sd.line([(jx, 479), (jx, 512)], fill=(134, 128, 118), width=2)
+
+    # Inject subtle authentic plaster micro-grain across drawn moldings so everything reads as real Tskaltubo stucco!
+    ssw = inject_micro_grain(ssw, st_cream.resize((1024, 512), Image.BICUBIC), strength=0.32)
+    facs["stadiumSwPavilion"] = make_midpier_seamless(
+        normalize_daylight(ssw, target_luma=160, contrast=1.08, color=1.02), (1024, 512), overlap_frac=0.04
+    )
+
+    # 25. hero.stadiumWallScallop (iconic scalloped U-cutout weathered grey concrete NW stadium wall, step_60_shot_1!)
+    sw_conc = warp_quad(im_st_wall, [(756, 444), (830, 444), (830, 594), (756, 594)], (256, 384))
+    sw_conc_f = flatten_illumination(sw_conc, (148, 146, 140), blur_radius=20, detail_gain=1.32, max_dev=26.0, chroma_keep=0.25)
+    sw_wall = Image.new("RGB", (1024, 384))
+    for xi in range(0, 1024, 256):
+        sw_wall.paste(sw_conc_f if (xi // 256) % 2 == 0 else ImageOps.mirror(sw_conc_f), (xi, 0))
+    swp = sw_wall.load()
+    for bay in range(2):
+        bx0 = bay * 512
+        cx = bx0 + 256.0
+        for x in range(bx0, bx0 + 512):
+            u = (x - cx) / 196.0
+            if abs(u) < 1.0:
+                dip_y = int(round(36.0 + 178.0 * (1.0 - u * u) ** 0.72))
+                for y in range(0, min(384, dip_y + 14)):
+                    r, g, b = swp[x, y]
+                    if y < dip_y - 10:
+                        mesh = -12 if ((x % 14 == 0) or (y % 14 == 0)) else 0
+                        swp[x, y] = _clamp_rgb(56 + mesh, 64 + mesh, 58 + mesh)
+                    elif y < dip_y:
+                        swp[x, y] = _clamp_rgb(r + 24, g + 23, b + 20)
+                    else:
+                        t_sh = 1.0 - (y - dip_y) / 14.0
+                        swp[x, y] = _clamp_rgb(r - 36 * t_sh, g - 36 * t_sh, b - 34 * t_sh)
+            else:
+                for y in range(0, 26):
+                    r, g, b = swp[x, y]
+                    delta = +20 if y < 14 else -24
+                    swp[x, y] = _clamp_rgb(r + delta, g + delta, b + delta)
+    for y in range(330, 384):
+        t = (y - 330) / 54.0
+        for x in range(1024):
+            r, g, b = swp[x, y]
+            swp[x, y] = _clamp_rgb(r - 28 * t, g - 28 * t, b - 24 * t)
+    facs["stadiumWallScallop"] = make_midpier_seamless(sw_wall, (1024, 384), overlap_frac=0.04)
+
+    # 26. hero.stadiumScoreboard (26 May Stadium LED Scoreboard: "26 მაისის სახელობის სტადიონი"!)
+    sb = Image.new("RGB", (1024, 512), (24, 28, 34))
+    sbd = ImageDraw.Draw(sb)
+    sbd.rectangle([0, 0, 1023, 511], fill=(34, 40, 48), outline=(92, 102, 112), width=6)
+    sbd.rectangle([16, 16, 1007, 495], fill=(18, 22, 28), outline=(66, 76, 88), width=3)
+    sbd.rectangle([22, 22, 1001, 134], fill=(18, 42, 86), outline=(212, 174, 78), width=3)
+    f_sb_title = load_georgian_font(38, bold=True)
+    f_sb_sub = load_georgian_font(22, bold=True)
+    f_sb_team = load_georgian_font(42, bold=True)
+    f_sb_score = load_georgian_font(94, bold=True)
+    f_sb_clock = load_georgian_font(46, bold=True)
+    sbd.text((512, 62), "26 მაისის სახელობის სტადიონი", fill=(252, 248, 232), font=f_sb_title, anchor="mm")
+    sbd.text((512, 108), "წყალტუბო  •  FC SAMGURALI  •  26 MAY STADIUM", fill=(238, 198, 92), font=f_sb_sub, anchor="mm")
+    sbd.rectangle([32, 150, 991, 478], fill=(10, 13, 16), outline=(58, 66, 76), width=3)
+    sbd.text((235, 225), "სამგურალი", fill=(255, 214, 72), font=f_sb_team, anchor="mm")
+    sbd.text((789, 225), "სტუმარი", fill=(224, 232, 240), font=f_sb_team, anchor="mm")
+    sbd.text((512, 222), "67:26", fill=(94, 238, 136), font=f_sb_clock, anchor="mm")
+    sbd.rectangle([156, 282, 314, 434], fill=(18, 20, 24), outline=(72, 82, 94), width=2)
+    sbd.rectangle([710, 282, 868, 434], fill=(18, 20, 24), outline=(72, 82, 94), width=2)
+    sbd.text((235, 358), "2", fill=(255, 92, 62), font=f_sb_score, anchor="mm")
+    sbd.text((512, 354), ":", fill=(246, 206, 78), font=f_sb_score, anchor="mm")
+    sbd.text((789, 358), "0", fill=(255, 92, 62), font=f_sb_score, anchor="mm")
+    sbp = sb.load()
+    for y in range(152, 476):
+        dim_y = 0.78 if (y % 4 == 0) else 1.0
+        for x in range(34, 990):
+            dim = dim_y * (0.84 if (x % 4 == 0) else 1.0)
+            if dim < 0.99:
+                r, g, b = sbp[x, y]
+                sbp[x, y] = (int(r * dim), int(g * dim), int(b * dim))
+    facs["stadiumScoreboard"] = sb
+
+    # 27. hero.lakesideRestaurant (iconic Restaurant Lakeside emerald-green curtain glass + dark steel X-bracing!)
+    lr_raw = warp_quad(im_lk_rest, [(574, 152), (856, 326), (856, 466), (558, 504)], (1024, 512))
+    lr_fix = lr_raw.crop((324, 224, 484, 512))
+    lr_raw = paste_feathered(lr_raw, lr_fix, (134, 224, 294, 512), feather=10)
+    lrd = ImageDraw.Draw(lr_raw)
+    lrd.rectangle([0, 0, 1024, 18], fill=(238, 240, 238))
+    lrd.rectangle([0, 18, 1024, 24], fill=(42, 52, 48))
+    facs["lakesideRestaurant"] = make_midpier_seamless(
+        normalize_daylight(lr_raw, target_luma=112, contrast=1.18, color=1.22), (1024, 512), overlap_frac=0.06
+    )
+
+    # 28. hero.chefCafeKiosk (Cold Lake SW crossroads dark-timber & clean dark-glass "ცივი ტბა • CHEF CAFE" kiosk!)
+    cck_wood = flatten_illumination(
+        warp_quad(im_wp_deck, [(720, 548), (1160, 552), (1160, 676), (704, 676)], (1024, 384)),
+        (68, 54, 42), blur_radius=16, detail_gain=1.15, max_dev=18.0, chroma_keep=0.30,
+    )
+    # Pure clean reflective glass (ZERO folded umbrella!) darkened smoothly for cozy cafe interior depth!
+    cck_glass = warp_quad(im_mk_north, [(430, 182), (814, 152), (814, 294), (430, 304)], (640, 210))
+    cck_glass = ImageEnhance.Brightness(normalize_daylight(cck_glass, target_luma=90, contrast=1.14, color=0.72)).enhance(0.62)
+    cck = cck_wood.copy()
+    cckd = ImageDraw.Draw(cck)
+    for vx in range(0, 1024, 32):
+        cckd.line([(vx, 0), (vx, 384)], fill=(38, 28, 22), width=2)
+        cckd.line([(vx + 2, 0), (vx + 2, 384)], fill=(96, 78, 62), width=1)
+    cckd.rectangle([0, 0, 1024, 96], fill=(32, 26, 22), outline=(146, 118, 86), width=3)
+    f_cc_ka = load_georgian_font(34, bold=True)
+    f_cc_en = load_georgian_font(22, bold=True)
+    cckd.text((512, 36), "ცივი ტბა  •  CHEF CAFE", fill=(246, 232, 196), font=f_cc_ka, anchor="mm")
+    cckd.text((512, 74), "ყავა  •  ნაყინი  •  COLD LAKE KIOSK", fill=(214, 178, 106), font=f_cc_en, anchor="mm")
+    cck.paste(cck_glass.resize((592, 184), Image.BICUBIC), (44, 116))
+    cckd.rectangle([44, 116, 636, 300], outline=(28, 24, 22), width=6)
+    for mx in (240, 438):
+        cckd.rectangle([mx, 116, mx + 6, 300], fill=(28, 24, 22))
+    cckd.rectangle([34, 296, 646, 314], fill=(142, 104, 68), outline=(52, 38, 26), width=2)
+    cck.paste(cck_glass.crop((0, 0, 260, 210)).resize((220, 256), Image.BICUBIC), (724, 116))
+    cckd.rectangle([724, 116, 944, 372], outline=(28, 24, 22), width=6)
+    cckd.rectangle([724, 238, 944, 246], fill=(28, 24, 22))
+    cckd.rectangle([742, 228, 750, 268], fill=(214, 216, 218))
+    facs["chefCafeKiosk"] = normalize_daylight(cck, target_luma=110, contrast=1.12, color=1.04)
 
     total_bytes = 0
     for key, img in facs.items():
-        q = 86 if img.size[0] >= 1024 else 85
+        q = 86 if img.size[0] >= 1024 else 84
         total_bytes += save_jpg(img, os.path.join(OUT_FACADES, f"{key}.jpg"), quality=q)
 
     print(f"Saved {len(facs)} photographic facade textures ({total_bytes / 1024:.1f} KB)")
@@ -1545,8 +2560,27 @@ HORIZONTAL_TILED_FACADES = {
     "marketWestAnnex2f",
     "busstationAnnex",
     "butanoSide",
+    # New Phase 2 tiled facades
+    "mertskhaliGlassTower",
+    "mertskhaliNorthStone",
+    "apartHotelTskaltubo",
+    "brickNeoclassicalSide",
+    "sportsCentreVault",
+    "sportsCentreGlass",
+    "tskaltuboPlaza",
+    "cultureCentre",
+    "churchLimestone",
+    "sanatoriumIveria",
+    "sanatoriumGeolog",
+    "sanatoriumGelati",
+    "sanatoriumSinatle",
+    "parkHotelRear",
+    "baratashviliCivic",
+    "stadiumSwPavilion",
+    "stadiumWallScallop",
+    "lakesideRestaurant",
 }
-VERTICAL_TILED_FACADES = {"terracottaGlass", "terracottaSide"}
+VERTICAL_TILED_FACADES = {"terracottaGlass", "terracottaSide", "churchLimestone", "sportsCentreVault"}
 NO_GLASS_FACADES = {
     "butanoFascia",
     "orionBasRelief",
@@ -1554,8 +2588,18 @@ NO_GLASS_FACADES = {
     "brutalistPlinth",
     "terracottaSide",
     "avalianiWestStoneHall",
+    "churchLimestone",
+    "stadiumWallScallop",
+    "stadiumScoreboard",
+    "sportsCentreVault",
 }
-CURTAIN_GLASS_FACADES = {"terracottaGlass", "marketHallGlass"}
+CURTAIN_GLASS_FACADES = {
+    "terracottaGlass",
+    "marketHallGlass",
+    "mertskhaliGlassTower",
+    "sportsCentreGlass",
+    "lakesideRestaurant",
+}
 
 
 def _pad_image(img, pad, wrap_x=True, wrap_y=True):
@@ -1882,6 +2926,16 @@ def detect_facade_window_mask(rgb_img, stem=""):
             mn = r if r <= g and r <= b else (g if g <= b else b)
             if 48 <= luma <= 205 and (mx - mn) < 42 and (r - b) < 12:
                 raw[i] = 235
+    elif stem in ("mertskhaliGlassTower", "sportsCentreGlass", "lakesideRestaurant"):
+        # Emerald-green architectural curtain-wall glazing; keep white fascia & dark steel mullions matte
+        for i in range(n):
+            o = i * 3
+            r, g, b = rgb_b[o], rgb_b[o + 1], rgb_b[o + 2]
+            luma = 0.299 * r + 0.587 * g + 0.114 * b
+            is_white_trim = luma > 192 and abs(r - g) < 16 and abs(g - b) < 16
+            is_dark_mullion = luma < 44 and (g - r) < 10
+            if not is_white_trim and not is_dark_mullion and g >= r + 4:
+                raw[i] = 240
     else:
         for i in range(n):
             o = i * 3
@@ -2048,6 +3102,12 @@ def build_pbr_maps():
         ("roof", "roof_terracotta_real.jpg", True, 3.6, 0.5, 2.4, 0.64, 0.42, 0.82, 45, 90, False),
         ("stucco", "stucco_real.jpg", True, 2.2, 0.5, 1.8, 0.84, 0.84, 0.96, 2, None, False),
         ("grass", "grass_real.jpg", True, 2.6, 0.5, 1.8, 0.70, 0.84, 0.96, 0, None, False),
+        # New Phase 2 Stadium & Cold Lake materials
+        ("stadium_pitch_turf", "stadium_pitch_turf.jpg", True, 2.4, 0.5, 1.6, 0.74, 0.82, 0.96, 0, None, False),
+        ("stadium_track_red", "stadium_track_red.jpg", True, 2.5, 0.5, 1.6, 0.76, 0.78, 0.94, 0, None, False),
+        ("lakeside_cobble", "lakeside_cobble.jpg", True, 3.3, 0.5, 2.2, 0.64, 0.74, 0.95, 2, None, False),
+        ("wood_pier_planks", "wood_pier_planks.jpg", True, 3.4, 0.5, 2.2, 0.62, 0.76, 0.95, 2, None, False),
+        ("bamboo_fence", "bamboo_fence.jpg", False, 3.6, 0.6, 2.4, 0.62, 0.78, 0.96, 0, None, True),
     ]
 
     mat_bytes = 0
@@ -2099,10 +3159,10 @@ def build_pbr_maps():
     mat_bytes += save_jpg(
         water_n, os.path.join(OUT_MATERIALS, "water_normal.jpg"), quality=84, subsampling=0
     )
-    print(f"Saved 10 surface normal+ORM pairs + water_normal.jpg ({mat_bytes / 1024:.1f} KB)")
+    print(f"Saved {len(surface_specs)} surface normal+ORM pairs + water_normal.jpg ({mat_bytes / 1024:.1f} KB)")
 
-    print("\n=== GENERATING PER-FACADE PBR NORMAL & ORM MAPS (ALL 60 FACADES) ===")
     facade_files = sorted(f for f in os.listdir(OUT_FACADES) if f.lower().endswith(".jpg"))
+    print(f"\n=== GENERATING PER-FACADE PBR NORMAL & ORM MAPS (ALL {len(facade_files)} FACADES) ===")
     fac_bytes = 0
     for fname in facade_files:
         stem = os.path.splitext(fname)[0]
@@ -3372,6 +4432,40 @@ def main():
     make_contact_sheet(hero_items[:half], os.path.join(CONTACT_DIR, "02_facades_part1.jpg"), cols=4, cell_w=380, cell_h=220)
     make_contact_sheet(hero_items[half:], os.path.join(CONTACT_DIR, "03_facades_part2.jpg"), cols=4, cell_w=380, cell_h=220)
     make_contact_sheet(gen_items, os.path.join(CONTACT_DIR, "04_generic_facades.jpg"), cols=4, cell_w=340, cell_h=240)
+
+    # Focused Phase 2 verification contact sheets
+    p2_heroes_a = [
+        "oldUnivermag", "credoBankImereti",
+        "mertskhaliGlassTower", "mertskhaliDailyGround", "mertskhaliNorthStone", "tsereteli1WhiteHall",
+        "chveniQalaqi", "roko2Hardware", "creamShoppingGallery", "apartHotelTskaltubo",
+        "lukaMagiguga", "brickNeoclassicalSide", "sportsCentreVault", "sportsCentreGlass",
+        "hotelArgo", "tskaltuboPlaza",
+    ]
+    p2_heroes_b = [
+        "cultureCentre", "churchLimestone", "sanatoriumIveria", "sanatoriumGeolog",
+        "sanatoriumGelati", "sanatoriumSinatle", "parkHotelRear", "baratashviliCivic",
+        "cafeRetroNk", "stadiumSwPavilion", "stadiumWallScallop", "stadiumScoreboard",
+        "lakesideRestaurant", "chefCafeKiosk",
+    ]
+    p2_ctx_mats = [
+        (k, facs[k]) for k in [
+            "gen_georgianHouse", "gen_georgianStone",
+            "gen_georgianHouseCream", "gen_georgianHouseOchre",
+            "gen_georgianHousePeach", "gen_georgianHouseMint",
+            "gen_georgianHouseBalcony", "gen_georgianBrickStucco",
+            "gen_georgianStoneClean", "gen_bazaarShopStall",
+        ] if k in facs
+    ] + [
+        (k, mats[k]) for k in [
+            "stadium_pitch_turf", "stadium_track_red",
+            "lakeside_cobble", "wood_pier_planks", "bamboo_fence",
+        ] if k in mats
+    ] + [
+        ("water_normal", Image.open(os.path.join(OUT_MATERIALS, "water_normal.jpg")).convert("RGB"))
+    ]
+    make_contact_sheet([(k, facs[k]) for k in p2_heroes_a if k in facs], os.path.join(CONTACT_DIR, "05_phase2_heroes_a.jpg"), cols=4, cell_w=420, cell_h=240)
+    make_contact_sheet([(k, facs[k]) for k in p2_heroes_b if k in facs], os.path.join(CONTACT_DIR, "06_phase2_heroes_b.jpg"), cols=4, cell_w=420, cell_h=240)
+    make_contact_sheet(p2_ctx_mats, os.path.join(CONTACT_DIR, "07_phase2_context_and_mats.jpg"), cols=4, cell_w=380, cell_h=260)
     print_texture_disk_summary()
 
 

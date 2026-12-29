@@ -28,19 +28,22 @@ VERIFY_IMG_PATH = os.path.join(SCRATCH, "osm_precision_check.png")
 OUT_WORLD_PATH = "/home/antigravity/datval/bike-around/public/data/tskaltubo-world.json"
 OUT_REPORT_PATH = "/home/antigravity/datval/bike-around/public/data/verification_report.json"
 
-# Tightly focused Tskaltubo micro-zone (~850m E-W x 690m N-S)
-MIN_LAT = 42.3254
-MAX_LAT = 42.3316
-MIN_LON = 42.5945
-MAX_LON = 42.6048
+# Expanded Tskaltubo precision world (~1533m E-W x 866m N-S):
+# Sanatorium Gelati & Butano -> Avaliani & Bazaar -> Akaki Tsereteli & Mertskhali Mall ->
+# Magnolia, Park Hotel, Rustaveli Sq & Central Park North Rim -> Miner & Iveria ->
+# 26 May Stadium (FC Samgurali) -> Cold Lake / Tsivi Tba ("ტბა ცივი") & Restaurant Lake Side
+MIN_LAT = 42.3248
+MAX_LAT = 42.3326
+MIN_LON = 42.5936
+MAX_LON = 42.6122
 
 # Slightly padded DEM bbox so edge roads & surrounding hills connect smoothly
-DEM_MIN_LAT = 42.3248
-DEM_MAX_LAT = 42.3322
-DEM_MIN_LON = 42.5938
-DEM_MAX_LON = 42.6055
+DEM_MIN_LAT = 42.3240
+DEM_MAX_LAT = 42.3334
+DEM_MIN_LON = 42.5928
+DEM_MAX_LON = 42.6130
 
-# Exact WGS84 local tangent plane origin at heart of the micro-zone
+# Exact WGS84 local tangent plane origin at heart of the micro-zone (INVARIANT — DO NOT CHANGE!)
 ORIGIN_LAT = 42.3285
 ORIGIN_LON = 42.5996
 PHI = math.radians(ORIGIN_LAT)
@@ -58,10 +61,19 @@ METERS_PER_LON = (
     + 0.118 * math.cos(5.0 * PHI)
 )
 
-# Full native Terrarium z=14 resolution DEM grid (~7.5m spacing, true 1:1 meters ASL)
-DEM_NX = 130
-DEM_NZ = 110
+# Full native Terrarium z=14 resolution DEM grid (~7.3m spacing, true 1:1 meters ASL)
+DEM_NX = 228
+DEM_NZ = 144
 BASE_ELEV = 98.0  # Reference datum (m ASL) for 3D world Y = elevASL - baseElev (1:1 scale)
+
+# Hydro-flattened Cold Lake (Tsivi Tba) & engineered flat 26 May Stadium elevation datums (m ASL)
+# Note: roadsAndWater.js places flat water areas at (elevMax - baseElev + 0.14), so
+# COLD_LAKE_WATER_ELEV=99.50 renders at 99.64 m ASL (world Y = 1.64m).
+COLD_LAKE_WATER_ELEV = 99.50
+COLD_LAKE_RENDER_ELEV = COLD_LAKE_WATER_ELEV + 0.14
+COLD_LAKE_BED_ELEV = 97.60
+STADIUM_MAIN_ELEV = 98.20
+STADIUM_EAST_ELEV = 98.60
 
 
 def latlon_to_xz(lat: float, lon: float):
@@ -256,12 +268,15 @@ def closest_point_on_segment(px, pz, ax, az, bx, bz):
     return qx, qz, math.hypot(px - qx, pz - qz)
 
 
-def subdivide_polyline(pts_xz, sampler, max_seg_m=8.0):
+def subdivide_polyline(pts_xz, sampler, max_seg_m=8.0, min_elev=None):
     """Preserves exact 2D straight-line OSM segments while sampling elevation every <= max_seg_m."""
     out = []
     for i, (x0, z0) in enumerate(pts_xz):
         if i == 0:
-            out.append([round(x0, 2), round(z0, 2), round(sampler.sample_xz(x0, z0), 2)])
+            ie = sampler.sample_xz(x0, z0)
+            if min_elev is not None:
+                ie = max(min_elev, ie)
+            out.append([round(x0, 2), round(z0, 2), round(ie, 2)])
             continue
         px, pz = pts_xz[i - 1]
         dist = math.hypot(x0 - px, z0 - pz)
@@ -271,8 +286,122 @@ def subdivide_polyline(pts_xz, sampler, max_seg_m=8.0):
             ix = px + (x0 - px) * t
             iz = pz + (z0 - pz) * t
             ie = sampler.sample_xz(ix, iz)
+            if min_elev is not None:
+                ie = max(min_elev, ie)
             out.append([round(ix, 2), round(iz, 2), round(ie, 2)])
     return out
+
+
+def smoothstep(t: float) -> float:
+    c = max(0.0, min(1.0, t))
+    return c * c * (3.0 - 2.0 * c)
+
+
+def poly_perimeter(pts) -> float:
+    n = len(pts)
+    if n < 2:
+        return 0.0
+    total = 0.0
+    for i in range(n):
+        x1, z1 = pts[i]
+        x2, z2 = pts[(i + 1) % n]
+        total += math.hypot(x2 - x1, z2 - z1)
+    return total
+
+
+def dist_to_poly_boundary(px: float, pz: float, pts) -> float:
+    best = 1e9
+    n = len(pts)
+    for i in range(n):
+        x1, z1 = pts[i]
+        x2, z2 = pts[(i + 1) % n]
+        _, _, d = closest_point_on_segment(px, pz, x1, z1, x2, z2)
+        if d < best:
+            best = d
+    return best
+
+
+class ConditionedTerrariumSampler:
+    """
+    Wraps TerrariumSampler with localized hydro-flattening for Cold Lake (Tsivi Tba)
+    and engineered flat grading for 26 May Stadium pitches/track.
+    Strictly bypasses all points outside the Stadium/Cold Lake eastern collars so
+    every existing micro-zone coordinate (x < 424m) has 0.00m elevation drift.
+    """
+
+    def __init__(self, base_sampler: TerrariumSampler, cold_lake_pts=None, stadium_track_pts=None, stadium_east_pitch_pts=None):
+        self.base = base_sampler
+        self.meta = base_sampler.meta
+        self.zoom = base_sampler.zoom
+        self.cold_lake_pts = cold_lake_pts or []
+        self.stadium_track_pts = stadium_track_pts or []
+        self.stadium_east_pitch_pts = stadium_east_pitch_pts or []
+        self._lake_bb = self._make_bb(self.cold_lake_pts, 24.0) if self.cold_lake_pts else None
+        self._track_bb = self._make_bb(self.stadium_track_pts, 16.0) if self.stadium_track_pts else None
+        self._epitch_bb = self._make_bb(self.stadium_east_pitch_pts, 14.0) if self.stadium_east_pitch_pts else None
+
+    @staticmethod
+    def _make_bb(pts, pad):
+        xs = [p[0] for p in pts]
+        zs = [p[1] for p in pts]
+        return (min(xs) - pad, max(xs) + pad, min(zs) - pad, max(zs) + pad)
+
+    @staticmethod
+    def _in_bb(x, z, bb):
+        return bb is not None and bb[0] <= x <= bb[1] and bb[2] <= z <= bb[3]
+
+    def raw_sample_xz(self, x: float, z: float) -> float:
+        return self.base.sample_xz(x, z)
+
+    def sample_xz(self, x: float, z: float) -> float:
+        raw = self.base.sample_xz(x, z)
+        # Strict fast bypass for entire original micro-zone (0.00m drift guarantee)
+        if x < 424.0 or z > 55.0:
+            return raw
+
+        elev = raw
+
+        # 1. Engineered level 26 May Stadium running track & FIFA main pitch (way/957766430)
+        if self._in_bb(x, z, self._track_bb):
+            if point_in_poly(x, z, self.stadium_track_pts):
+                elev = STADIUM_MAIN_ELEV
+            else:
+                d_out = dist_to_poly_boundary(x, z, self.stadium_track_pts)
+                if d_out < 14.0:
+                    w = smoothstep(d_out / 14.0)
+                    elev = STADIUM_MAIN_ELEV * (1.0 - w) + elev * w
+
+        # 2. Engineered level 26 May Stadium east training pitch (way/957766431)
+        if self._in_bb(x, z, self._epitch_bb):
+            if point_in_poly(x, z, self.stadium_east_pitch_pts):
+                elev = STADIUM_EAST_ELEV
+            else:
+                d_out = dist_to_poly_boundary(x, z, self.stadium_east_pitch_pts)
+                if d_out < 12.0:
+                    w = smoothstep(d_out / 12.0)
+                    elev = STADIUM_EAST_ELEV * (1.0 - w) + elev * w
+
+        # 3. Hydro-flattened Cold Lake (Tsivi Tba, way/850858142) basin + natural graded shore bank
+        if self._in_bb(x, z, self._lake_bb):
+            if point_in_poly(x, z, self.cold_lake_pts):
+                d_in = dist_to_poly_boundary(x, z, self.cold_lake_pts)
+                s = smoothstep(d_in / 9.0)
+                elev = (COLD_LAKE_RENDER_ELEV - 0.28) * (1.0 - s) + COLD_LAKE_BED_ELEV * s
+            else:
+                d_out = dist_to_poly_boundary(x, z, self.cold_lake_pts)
+                if d_out < 22.0:
+                    t_shore = smoothstep(d_out / 5.0)
+                    t_far = smoothstep(max(0.0, d_out - 2.0) / 20.0)
+                    near_target = max(COLD_LAKE_RENDER_ELEV + 0.48, min(elev, COLD_LAKE_RENDER_ELEV + 2.4))
+                    near_bank = (COLD_LAKE_RENDER_ELEV + 0.14) * (1.0 - t_shore) + near_target * t_shore
+                    far_bank = max(COLD_LAKE_RENDER_ELEV + 0.36, elev)
+                    elev = near_bank * (1.0 - t_far) + far_bank * t_far
+
+        return elev
+
+    def sample_latlon(self, lat: float, lon: float) -> float:
+        x, z = latlon_to_xz(lat, lon)
+        return self.sample_xz(x, z)
 
 
 # ==============================================================================
@@ -420,11 +549,12 @@ LANDMARK_REGISTRY = {
         "year": "1970s",
         "preferBearingDeg": 95.0,  # 6 inward-sloping terracotta-red piers face E toward Lado Avaliani St
     },
-    3999286: {  # Multipolygon relation with 1 inner courtyard hole!
+    3999286: {  # Multipolygon relation (outer way/300801349 + courtyard hole way/300801353) — 4 Akaki Tsereteli St!
         "facadeId": "old_univermag",
         "lm": "old_univermag",
-        "nameEn": "Old Univermag (Argonauts Bas-Relief)",
-        "nameKa": "ძველი უნივერმაღი",
+        "nameEn": "Shopping Mall Mertskhali (Old Univermag, 4 Tsereteli St)",
+        "nameKa": "სავაჭრო ცენტრი მერცხალი",
+        "address": "4 Akaki Tsereteli St",
         "kind": "commercial",
         "lvl": 3,
         "heightM": 11.5,
@@ -432,8 +562,8 @@ LANDMARK_REGISTRY = {
         "roofStyle": "flat",
         "facadeColor": "#a8a69e",
         "style": "modernist",
-        "year": "1970s",
-        "preferBearingDeg": 256.0,  # Monumental Soviet Argonauts bas-relief faces WSW directly onto Akaki Tsereteli St
+        "year": "1983-1988",
+        "preferBearingDeg": 256.0,  # Monumental Soviet Argonauts bas-relief & piloti colonnade face WSW directly onto Akaki Tsereteli St
     },
     # --- SANATORIUM MINER (SHAKHTIORI) & HOTEL TBILISI ---
     300801351: {
@@ -1148,9 +1278,9 @@ LANDMARK_REGISTRY = {
         "year": "1980s",
         "preferBearingDeg": 42.0,  # 2-story + attic sandy-peach house with 3-pane attic gable window & corner veranda!
     },
-    # --- VERIFIED PERIMETER CONTEXT LANDMARKS INSIDE MICRO-ZONE BBOX ---
+    # --- VERIFIED PERIMETER P0 LANDMARKS (deterministic facadeId keys for Phase 2 builders; lm keys invariant!) ---
     11158884: {  # Multipolygon relation with 2 inner courtyards
-        "facadeId": "",
+        "facadeId": "sanatorium_gelati",
         "lm": "gelati",
         "nameEn": "Sanatorium Gelati",
         "nameKa": "სანატორიუმი გელათი",
@@ -1165,7 +1295,7 @@ LANDMARK_REGISTRY = {
         "preferBearingDeg": 155.0,
     },
     798872229: {
-        "facadeId": "",
+        "facadeId": "sanatorium_geolog",
         "lm": "geolog",
         "nameEn": "Sanatorium Geolog",
         "nameKa": "სანატორიუმი გეოლოგი",
@@ -1179,7 +1309,7 @@ LANDMARK_REGISTRY = {
         "year": "1950s",
     },
     683056374: {
-        "facadeId": "",
+        "facadeId": "sanatorium_iveria",
         "lm": "iveria",
         "nameEn": "Sanatorium Iveria",
         "nameKa": "სანატორიუმი ივერია",
@@ -1193,7 +1323,7 @@ LANDMARK_REGISTRY = {
         "year": "1962",
     },
     1446547031: {
-        "facadeId": "",
+        "facadeId": "hotel_argo",
         "lm": "argo",
         "nameEn": "Hotel Argo",
         "nameKa": "სასტუმრო არგო",
@@ -1207,7 +1337,7 @@ LANDMARK_REGISTRY = {
         "year": "2010s",
     },
     798872226: {
-        "facadeId": "",
+        "facadeId": "church_transfiguration",
         "lm": "church_transfiguration",
         "nameEn": "Transfiguration Church",
         "nameKa": "ფერისცვალების ტაძარი",
@@ -1221,7 +1351,7 @@ LANDMARK_REGISTRY = {
         "year": "2000s",
     },
     798872245: {
-        "facadeId": "",
+        "facadeId": "sports_centre",
         "lm": "sports_centre",
         "nameEn": "Tskaltubo Sports Centre",
         "nameKa": "წყალტუბოს სპორტის სასახლე",
@@ -1235,7 +1365,7 @@ LANDMARK_REGISTRY = {
         "year": "1970s",
     },
     501233631: {
-        "facadeId": "",
+        "facadeId": "community_centre",
         "lm": "community_centre",
         "nameEn": "Tskaltubo Culture & Community Centre",
         "nameKa": "კულტურის სახლი",
@@ -1278,9 +1408,333 @@ LANDMARK_REGISTRY = {
         "year": "1980s",
         "preferBearingDeg": 211.0,
     },
+    # --- AKAKI TSERETELI ST & RUSTAVELI ST P0 CONTEXT LANDMARKS ---
+    798872241: {
+        "facadeId": "tsereteli_1_retail",
+        "lm": "tsereteli_1_retail",
+        "nameEn": "1 Akaki Tsereteli St (Pharmacy & Shops)",
+        "nameKa": "აკაკი წერეთლის ქ. №1",
+        "address": "1 Akaki Tsereteli St",
+        "kind": "commercial",
+        "lvl": 2,
+        "heightM": 7.4,
+        "ab": 0,
+        "roofStyle": "hipped",
+        "facadeColor": "#dfd6c4",
+        "style": "commercial",
+        "year": "1960s",
+        "preferBearingDeg": 76.2,  # Directly opposite Shopping Mall Mertskhali across Akaki Tsereteli St
+    },
+    801354936: {
+        "facadeId": "chveni_qalaqi",
+        "lm": "chveni_qalaqi",
+        "nameEn": "Cafe Chveni Qalaqi (Akaki Tsereteli St)",
+        "nameKa": "კაფე ჩვენი ქალაქი",
+        "address": "3 Akaki Tsereteli St",
+        "kind": "restaurant",
+        "lvl": 2,
+        "heightM": 7.6,
+        "ab": 0,
+        "roofStyle": "hipped",
+        "facadeColor": "#d8cbb4",
+        "style": "commercial",
+        "year": "1960s",
+        "preferBearingDeg": 92.1,  # Faces E onto Akaki Tsereteli St
+    },
+    801354937: {
+        "facadeId": "tsereteli_5_block",
+        "lm": "",
+        "nameEn": "5 Akaki Tsereteli St",
+        "nameKa": "აკაკი წერეთლის ქ. №5",
+        "address": "5 Akaki Tsereteli St",
+        "kind": "commercial",
+        "lvl": 2,
+        "heightM": 6.8,
+        "ab": 0,
+        "roofStyle": "hipped",
+        "facadeColor": "#dcd2be",
+        "style": "georgian",
+        "year": "1960s",
+        "preferBearingDeg": 90.0,
+    },
+    798872244: {
+        "facadeId": "cafe_retro_nk",
+        "lm": "cafe_retro_nk",
+        "nameEn": "Cafe Retro & Restaurant NK (Rustaveli St)",
+        "nameKa": "კაფე რეტრო · რესტორანი NK",
+        "kind": "restaurant",
+        "lvl": 2,
+        "heightM": 7.4,
+        "ab": 0,
+        "roofStyle": "hipped",
+        "facadeColor": "#dfd4c0",
+        "style": "commercial",
+        "year": "1970s",
+        "preferBearingDeg": 223.0,  # Faces SW directly onto Shota Rustaveli St
+    },
+    # --- 26 MAY STADIUM (FC SAMGURALI) COMPLEX ---
+    1474694409: {
+        "facadeId": "stadium_north_grandstand",
+        "lm": "stadium_north_grandstand",
+        "nameEn": "26 May Stadium — North Grandstand (FC Samgurali)",
+        "nameKa": "26 მაისის სტადიონი · ჩრდილოეთ ტრიბუნა",
+        "kind": "civic",
+        "lvl": 3,
+        "heightM": 11.5,
+        "ab": 0,
+        "roofStyle": "flat",
+        "facadeColor": "#cfd5d8",
+        "style": "modernist",
+        "year": "1970s",
+        "preferBearingDeg": 137.7,  # Faces SE directly onto the FIFA football pitch
+    },
+    1474694410: {
+        "facadeId": "stadium_west_grandstand",
+        "lm": "stadium_west_grandstand",
+        "nameEn": "26 May Stadium — West Grandstand (FC Samgurali)",
+        "nameKa": "26 მაისის სტადიონი · დასავლეთ ტრიბუნა",
+        "kind": "civic",
+        "lvl": 3,
+        "heightM": 10.5,
+        "ab": 0,
+        "roofStyle": "flat",
+        "facadeColor": "#cfd5d8",
+        "style": "modernist",
+        "year": "1970s",
+        "preferBearingDeg": 137.9,  # Faces SE/E directly onto the FIFA football pitch
+    },
+    1474694414: {
+        "facadeId": "stadium_clubhouse",
+        "lm": "stadium_clubhouse",
+        "nameEn": "26 May Stadium — East Hexagonal Clubhouse & Locker Hall",
+        "nameKa": "26 მაისის სტადიონის კორპუსი",
+        "kind": "civic",
+        "lvl": 2,
+        "heightM": 7.5,
+        "ab": 0,
+        "roofStyle": "flat",
+        "facadeColor": "#d8d5cc",
+        "style": "modernist",
+        "year": "1970s",
+    },
+    1474694415: {
+        "facadeId": "stadium_vip_pavilion",
+        "lm": "stadium_vip_pavilion",
+        "nameEn": "26 May Stadium — NW VIP & Press Pavilion",
+        "nameKa": "სტადიონის VIP პავილიონი",
+        "kind": "civic",
+        "lvl": 2,
+        "heightM": 8.2,
+        "ab": 0,
+        "roofStyle": "flat",
+        "facadeColor": "#d6d4cc",
+        "style": "modernist",
+        "year": "1970s",
+        "preferBearingDeg": 138.0,
+    },
+    1474694416: {
+        "facadeId": "stadium_west_pavilion",
+        "lm": "stadium_west_pavilion",
+        "nameEn": "26 May Stadium — West Stand Pavilion",
+        "nameKa": "სტადიონის დასავლეთის პავილიონი",
+        "kind": "civic",
+        "lvl": 2,
+        "heightM": 7.4,
+        "ab": 0,
+        "roofStyle": "flat",
+        "facadeColor": "#d6d4cc",
+        "style": "modernist",
+        "year": "1970s",
+    },
+    1474694413: {
+        "facadeId": "stadium_south_gatehouse",
+        "lm": "stadium_south_gatehouse",
+        "nameEn": "26 May Stadium — South Entrance Gatehouse",
+        "nameKa": "26 მაისის სტადიონის შესასვლელი",
+        "kind": "civic",
+        "lvl": 1,
+        "heightM": 4.8,
+        "ab": 0,
+        "roofStyle": "flat",
+        "facadeColor": "#d4cec2",
+        "style": "modernist",
+        "year": "1970s",
+    },
+    798872247: {
+        "facadeId": "stadium_sw_pavilion",
+        "lm": "stadium_sw_pavilion",
+        "nameEn": "26 May Stadium — SW Curved Neoclassical Pavilion",
+        "nameKa": "26 მაისის სტადიონის ნეოკლასიკური პავილიონი",
+        "kind": "civic",
+        "lvl": 2,
+        "heightM": 8.6,
+        "ab": 0,
+        "roofStyle": "hipped",
+        "facadeColor": "#ded3be",
+        "style": "stalinist",
+        "year": "1950s",
+    },
+    # --- COLD LAKE / TSIVI TBA ("ტბა ცივი") & RESTAURANT LAKE SIDE ---
+    652975812: {
+        "facadeId": "lakeside_restaurant",
+        "lm": "lakeside_restaurant",
+        "nameEn": "Restaurant Lake Side (Cold Lake / Tsivi Tba)",
+        "nameKa": "რესტორანი ლეიქ საიდი · ცივი ტბა",
+        "kind": "restaurant",
+        "lvl": 2,
+        "heightM": 7.6,
+        "ab": 0,
+        "roofStyle": "hipped",
+        "facadeColor": "#dfd3be",
+        "style": "georgian",
+        "year": "2010s",
+        "preferBearingDeg": 176.5,  # Overlooks Cold Lake & over-water triangular dining pier (way/1172522384) to the South
+    },
+    1181017894: {
+        "facadeId": "lakeside_pavilion_east",
+        "lm": "lakeside_pavilion_east",
+        "nameEn": "Cold Lake East Resort Pavilion",
+        "nameKa": "ცივი ტბის აღმოსავლეთ პავილიონი",
+        "kind": "restaurant",
+        "lvl": 1,
+        "heightM": 4.8,
+        "ab": 0,
+        "roofStyle": "hipped",
+        "facadeColor": "#dcd2be",
+        "style": "georgian",
+        "year": "2010s",
+    },
+    1474734874: {
+        "facadeId": "lakeside_pavilion_north",
+        "lm": "lakeside_pavilion_north",
+        "nameEn": "Cold Lake North Terrace Pavilion",
+        "nameKa": "ცივი ტბის ჩრდილოეთ პავილიონი",
+        "kind": "restaurant",
+        "lvl": 1,
+        "heightM": 4.6,
+        "ab": 0,
+        "roofStyle": "hipped",
+        "facadeColor": "#dfd6c4",
+        "style": "georgian",
+        "year": "2010s",
+    },
+    1473815062: {
+        "facadeId": "chef_cafe_kiosk",
+        "lm": "chef_cafe_kiosk",
+        "nameEn": "Chef Cafe Kiosk (Cold Lake SW / Stadium NE Gate)",
+        "nameKa": "შეფ კაფე · ცივი ტბა",
+        "kind": "restaurant",
+        "lvl": 1,
+        "heightM": 4.2,
+        "ab": 0,
+        "roofStyle": "flat",
+        "facadeColor": "#dcd4c4",
+        "style": "commercial",
+        "year": "2010s",
+    },
+    # --- EXPANDED EAST / SOUTH CENTRAL PARK & RUSTAVELI LANDMARKS ---
+    1473808638: {
+        "facadeId": "tskaltubo_plaza",
+        "lm": "tskaltubo_plaza",
+        "nameEn": "Tskaltubo Plaza Hotel & Liberty Bank",
+        "nameKa": "წყალტუბო პლაზა · ლიბერთი ბანკი",
+        "kind": "hotel",
+        "lvl": 4,
+        "heightM": 15.2,
+        "ab": 0,
+        "roofStyle": "hipped",
+        "facadeColor": "#e6dfd2",
+        "style": "hotel",
+        "year": "2010s",
+        "preferBearingDeg": 135.8,  # Faces SE onto Shota Rustaveli St
+    },
+    300801347: {
+        "facadeId": "bathhouse_5",
+        "lm": "bathhouse_5",
+        "nameEn": "Bathhouse #5 (Historic Thermal Pavilion)",
+        "nameKa": "აბანო #5",
+        "kind": "sanatorium",
+        "lvl": 2,
+        "heightM": 11.5,
+        "ab": 1,
+        "roofStyle": "hipped",
+        "facadeColor": "#d5c6a8",
+        "style": "stalinist",
+        "year": "1950",
+    },
+    501233630: {
+        "facadeId": "bathhouse_2",
+        "lm": "bathhouse_2",
+        "nameEn": "Balneo Spa-Center Spring #2",
+        "nameKa": "ბალნეო ცენტრი № 2",
+        "kind": "civic",
+        "lvl": 4,
+        "heightM": 13.8,
+        "ab": 0,
+        "roofStyle": "flat",
+        "facadeColor": "#dedad0",
+        "style": "modernist",
+        "year": "1970s",
+    },
+    652978054: {
+        "facadeId": "bathhouse_1",
+        "lm": "bathhouse_1",
+        "nameEn": "Bathhouse #1 (Spring #1)",
+        "nameKa": "წყარო #1",
+        "kind": "civic",
+        "lvl": 1,
+        "heightM": 6.8,
+        "ab": 0,
+        "roofStyle": "hipped",
+        "facadeColor": "#e0d6c2",
+        "style": "stalinist",
+        "year": "1950s",
+    },
+    652978055: {
+        "facadeId": "sami_datvi",
+        "lm": "sami_datvi",
+        "nameEn": "Hotel Sami Datvi (Three Bears)",
+        "nameKa": "სამი დათვი",
+        "kind": "hotel",
+        "lvl": 2,
+        "heightM": 8.2,
+        "ab": 0,
+        "roofStyle": "hipped",
+        "facadeColor": "#dfd2bc",
+        "style": "hotel",
+        "year": "2010s",
+    },
+    798924139: {
+        "facadeId": "sanatorium_sinatle",
+        "lm": "sanatorium_sinatle",
+        "nameEn": "Sanatorium Sinatle",
+        "nameKa": "სანატორიუმი სინათლე",
+        "kind": "sanatorium",
+        "lvl": 4,
+        "heightM": 14.5,
+        "ab": 1,
+        "roofStyle": "hipped",
+        "facadeColor": "#d2c3a8",
+        "style": "stalinist",
+        "year": "1950s",
+    },
+    798924142: {
+        "facadeId": "sanatorium_imereti",
+        "lm": "sanatorium_imereti",
+        "nameEn": "Sanatorium Imereti",
+        "nameKa": "სანატორიუმი იმერეთი",
+        "kind": "sanatorium",
+        "lvl": 3,
+        "heightM": 13.0,
+        "ab": 1,
+        "roofStyle": "hipped",
+        "facadeColor": "#d4c6ac",
+        "style": "stalinist",
+        "year": "1960s",
+    },
 }
 
-# Verified OSM way IDs for micro-zone features
+# Verified OSM way/relation IDs for micro-zone & expanded world features
 RUSTAVELI_ROUNDABOUT_WAY_IDS = (240137994, 1241709652, 1241868775, 1241868776)
 PROMETHEUS_ROUNDABOUT_WAY_IDS = (635509668, 1214048917, 1214048918, 1281840816, 1281840818, 1281840819)
 MINER_FOUNTAIN_WAY_ID = 960644338
@@ -1288,6 +1742,41 @@ MARKET_PLAZA_WAY_ID = 1474672739
 MARKET_EAST_APRON_WAY_ID = 1474672738
 IMERETI_SQUARE_WAY_ID = 127168688
 TSERETELI_SIGNAL_NODE_ID = 1164488582
+
+# Shopping Mall Mertskhali / Old Univermag (4 Akaki Tsereteli St)
+MERTSKHALI_REL_ID = 3999286
+MERTSKHALI_OUTER_WAY_ID = 300801349
+MERTSKHALI_COURTYARD_WAY_ID = 300801353
+
+# 26 May Stadium (FC Samgurali)
+STADIUM_REL_ID = 20167852
+STADIUM_FENCE_WAY_ID = 957766432
+STADIUM_MAIN_PITCH_WAY_ID = 1474694417
+STADIUM_TRACK_WAY_ID = 957766430
+STADIUM_EAST_PITCH_WAY_ID = 957766431
+STADIUM_SW_PAVILION_WAY_ID = 798872247
+STADIUM_GRANDSTAND_WAY_IDS = (1474694409, 1474694410)
+STADIUM_BUILDING_WAY_IDS = (
+    1474694409, 1474694410, 1474694411, 1474694412,
+    1474694413, 1474694414, 1474694415, 1474694416, 798872247, 1473815062,
+)
+STADIUM_GATE_NODE_IDS = (11549446336,)
+STADIUM_ACCESS_ROAD_WAY_IDS = (
+    957766424, 957766425, 957766426, 957766427, 957766428, 957766429,
+    1204492357, 1242792899, 1229975341, 798872248, 100744895, 130738834,
+)
+STADIUM_FOOTBRIDGE_WAY_IDS = (957766437, 957766439)
+
+# Cold Lake / Tsivi Tba ("ტბა ცივი") & Restaurant Lake Side
+COLD_LAKE_WAY_ID = 850858142
+LAKESIDE_RESTAURANT_WAY_ID = 652975812
+CHEF_CAFE_WAY_ID = 1473815062
+LAKESIDE_PARK_WAY_ID = 964526331
+LAKESIDE_PARKING_WAY_ID = 1474734875
+LAKESIDE_POOL_WAY_IDS = (1172522388, 1172522389)
+LAKESIDE_PIER_BRIDGE_WAY_IDS = (1172522383, 1172522384)
+LAKESIDE_SHORE_BRIDGE_WAY_IDS = (964526325, 1172522386)
+LAKESIDE_STREAM_WAY_IDS = (1181017892, 1229975340, 263463992, 1181017893, 1229975343)
 
 
 def parse_height_m(val: str):
@@ -1461,7 +1950,7 @@ def compute_front_edge(pts, road_segments, prefer_bearing_deg=None, prefer_edge_
     )
 
 
-def build_micro_features(ways, nodes, sampler):
+def build_micro_features(ways, nodes, sampler, buildings_by_id=None):
     """Extracts verified Street View / OSM microFeatures in exact 1:1 projected meters + m ASL."""
     mf = {}
 
@@ -1687,12 +2176,414 @@ def build_micro_features(ways, nodes, sampler):
         }
     mf["avalianiTrafficLight"] = tl_obj
 
+    def _rect_dims_and_bearing(ring_pts):
+        """Returns (lengthM, widthM, longBearingDeg, threeAngle) for a rectangular pitch polygon."""
+        edges = []
+        n = len(ring_pts)
+        for i in range(n):
+            x1, z1 = ring_pts[i]
+            x2, z2 = ring_pts[(i + 1) % n]
+            dx, dz = x2 - x1, z2 - z1
+            L = math.hypot(dx, dz)
+            if L > 0.5:
+                brg = (math.degrees(math.atan2(dx, -dz)) + 360.0) % 360.0
+                edges.append((L, dx / L, dz / L, brg))
+        edges.sort(key=lambda e: e[0], reverse=True)
+        if not edges:
+            return 0.0, 0.0, 0.0, 0.0
+        length_m = round(edges[0][0], 2)
+        width_m = round(edges[-1][0], 2)
+        # Prefer the bearing in [0, 180) so pitch axis direction is deterministic
+        long_candidates = [e for e in edges[:2] if e[3] < 180.0]
+        _, tx, tz, brg = long_candidates[0] if long_candidates else edges[0]
+        angle = round(math.atan2(tx, tz), 4)
+        return length_m, width_m, round(brg, 1), angle
+
+    def _ring_to_flat(ring_pts):
+        out = []
+        for px, pz in ring_pts:
+            out.extend([round(px, 2), round(pz, 2)])
+        return out
+
+    # 8. Cold Lake / Tsivi Tba ("ტბა ცივი") + Restaurant Lake Side + Lakeside Park, Pools & Bridges
+    if COLD_LAKE_WAY_ID in ways:
+        lake_ring = clean_ring([latlon_to_xz(*nodes[n]) for n in ways[COLD_LAKE_WAY_ID]["nodes"] if n in nodes])
+        if signed_area(lake_ring) < 0:
+            lake_ring.reverse()
+        lcx, lcz = polygon_centroid(lake_ring)
+        llat, llon = xz_to_latlon(lcx, lcz)
+        lxs = [p[0] for p in lake_ring]
+        lzs = [p[1] for p in lake_ring]
+        cold_lake = {
+            "osmId": f"way/{COLD_LAKE_WAY_ID}",
+            "nameEn": "Cold Lake (Tsivi Tba)",
+            "nameKa": "ტბა ცივი",
+            "x": round(lcx, 2),
+            "z": round(lcz, 2),
+            "lat": round(llat, 6),
+            "lon": round(llon, 6),
+            "elev": COLD_LAKE_WATER_ELEV,
+            "waterElevM": COLD_LAKE_WATER_ELEV,
+            "renderWaterElevM": round(COLD_LAKE_RENDER_ELEV, 2),
+            "bedElevM": COLD_LAKE_BED_ELEV,
+            "depthM": round(COLD_LAKE_RENDER_ELEV - COLD_LAKE_BED_ELEV, 2),
+            "areaM2": round(abs(signed_area(lake_ring)), 1),
+            "perimeterM": round(poly_perimeter(lake_ring), 1),
+            "bbox": {
+                "xMin": round(min(lxs), 2),
+                "xMax": round(max(lxs), 2),
+                "zNorth": round(min(lzs), 2),
+                "zSouth": round(max(lzs), 2),
+            },
+            "pts": _ring_to_flat(lake_ring),
+            "bridges": [],
+            "pools": [],
+            "streamWayIds": list(LAKESIDE_STREAM_WAY_IDS),
+        }
+        if buildings_by_id and LAKESIDE_RESTAURANT_WAY_ID in buildings_by_id:
+            rb = buildings_by_id[LAKESIDE_RESTAURANT_WAY_ID]
+            cold_lake["lakesideRestaurant"] = {
+                "osmId": f"way/{LAKESIDE_RESTAURANT_WAY_ID}",
+                "facadeId": rb["facadeId"],
+                "lm": rb["lm"],
+                "nameEn": rb["nameEn"],
+                "nameKa": rb["nameKa"],
+                "x": rb["cx"],
+                "z": rb["cz"],
+                "lat": rb["lat"],
+                "lon": rb["lon"],
+                "elev": rb["groundAvg"],
+                "heightM": rb["heightM"],
+                "areaM2": rb["areaM2"],
+                "frontEdge": rb["frontEdge"],
+                "pts": rb["pts"],
+            }
+        if buildings_by_id and CHEF_CAFE_WAY_ID in buildings_by_id:
+            cb = buildings_by_id[CHEF_CAFE_WAY_ID]
+            cold_lake["chefCafe"] = {
+                "osmId": f"way/{CHEF_CAFE_WAY_ID}",
+                "facadeId": cb["facadeId"],
+                "lm": cb["lm"],
+                "nameEn": cb["nameEn"],
+                "x": cb["cx"],
+                "z": cb["cz"],
+                "lat": cb["lat"],
+                "lon": cb["lon"],
+                "elev": cb["groundAvg"],
+                "heightM": cb["heightM"],
+                "areaM2": cb["areaM2"],
+                "pts": cb["pts"],
+            }
+        # SW lakeside viewing / outflow platform (verified Google Maps / Street View 42.32970, 42.60722)
+        vp_lat, vp_lon = 42.32970, 42.60722
+        vpx, vpz = latlon_to_xz(vp_lat, vp_lon)
+        cold_lake["viewingPlatform"] = {
+            "nameEn": "Cold Lake SW Viewing & Outflow Platform",
+            "nameKa": "ცივი ტბის გადმოსახედი",
+            "x": vpx,
+            "z": vpz,
+            "lat": vp_lat,
+            "lon": vp_lon,
+            "elev": round(max(COLD_LAKE_RENDER_ELEV + 0.35, sampler.sample_xz(vpx, vpz)), 2),
+        }
+        if LAKESIDE_PARK_WAY_ID in ways:
+            pk = clean_ring([latlon_to_xz(*nodes[n]) for n in ways[LAKESIDE_PARK_WAY_ID]["nodes"] if n in nodes])
+            if signed_area(pk) < 0:
+                pk.reverse()
+            pcx, pcz = polygon_centroid(pk)
+            plat, plon = xz_to_latlon(pcx, pcz)
+            cold_lake["lakesidePark"] = {
+                "osmId": f"way/{LAKESIDE_PARK_WAY_ID}",
+                "nameEn": "Cold Lake Promenade Park",
+                "nameKa": "ცივი ტბის პარკი",
+                "x": round(pcx, 2),
+                "z": round(pcz, 2),
+                "lat": round(plat, 6),
+                "lon": round(plon, 6),
+                "areaM2": round(abs(signed_area(pk)), 1),
+                "pts": _ring_to_flat(pk),
+            }
+        if LAKESIDE_PARKING_WAY_ID in ways:
+            pp = clean_ring([latlon_to_xz(*nodes[n]) for n in ways[LAKESIDE_PARKING_WAY_ID]["nodes"] if n in nodes])
+            if signed_area(pp) < 0:
+                pp.reverse()
+            ppx, ppz = polygon_centroid(pp)
+            cold_lake["parkingPlaza"] = {
+                "osmId": f"way/{LAKESIDE_PARKING_WAY_ID}",
+                "x": round(ppx, 2),
+                "z": round(ppz, 2),
+                "areaM2": round(abs(signed_area(pp)), 1),
+                "pts": _ring_to_flat(pp),
+            }
+        for pwid in LAKESIDE_POOL_WAY_IDS:
+            if pwid in ways:
+                pr = clean_ring([latlon_to_xz(*nodes[n]) for n in ways[pwid]["nodes"] if n in nodes])
+                if signed_area(pr) < 0:
+                    pr.reverse()
+                prx, prz = polygon_centroid(pr)
+                cold_lake["pools"].append({
+                    "osmId": f"way/{pwid}",
+                    "x": round(prx, 2),
+                    "z": round(prz, 2),
+                    "elev": round(sampler.sample_xz(prx, prz), 2),
+                    "areaM2": round(abs(signed_area(pr)), 1),
+                    "pts": _ring_to_flat(pr),
+                })
+        for bwid, brole in (
+            [(wid, "pier") for wid in LAKESIDE_PIER_BRIDGE_WAY_IDS]
+            + [(wid, "footbridge") for wid in LAKESIDE_SHORE_BRIDGE_WAY_IDS]
+        ):
+            if bwid in ways:
+                bpts = [latlon_to_xz(*nodes[n]) for n in ways[bwid]["nodes"] if n in nodes]
+                if len(bpts) >= 2:
+                    blen = sum(math.hypot(bpts[i + 1][0] - bpts[i][0], bpts[i + 1][1] - bpts[i][1]) for i in range(len(bpts) - 1))
+                    bcx = sum(p[0] for p in bpts) / len(bpts)
+                    bcz = sum(p[1] for p in bpts) / len(bpts)
+                    min_be = COLD_LAKE_RENDER_ELEV + 0.45 if brole == "pier" else None
+                    b3d = subdivide_polyline(bpts, sampler, max_seg_m=8.0, min_elev=min_be)
+                    cold_lake["bridges"].append({
+                        "osmId": f"way/{bwid}",
+                        "role": brole,
+                        "lengthM": round(blen, 1),
+                        "x": round(bcx, 2),
+                        "z": round(bcz, 2),
+                        "elev": round(max(p[2] for p in b3d), 2),
+                        "pts": b3d,
+                    })
+        mf["coldLake"] = cold_lake
+
+    # 9. 26 May Stadium (FC Samgurali) — Perimeter, Main Pitch, Running Track, East Pitch, Grandstands, Buildings & Gates
+    if STADIUM_MAIN_PITCH_WAY_ID in ways:
+        mp_ring = clean_ring([latlon_to_xz(*nodes[n]) for n in ways[STADIUM_MAIN_PITCH_WAY_ID]["nodes"] if n in nodes])
+        if signed_area(mp_ring) < 0:
+            mp_ring.reverse()
+        scx, scz = polygon_centroid(mp_ring)
+        slat, slon = xz_to_latlon(scx, scz)
+        mp_len, mp_wid, mp_brg, mp_ang = _rect_dims_and_bearing(mp_ring)
+        stadium = {
+            "osmId": f"relation/{STADIUM_REL_ID}",
+            "perimeterOsmId": f"way/{STADIUM_FENCE_WAY_ID}",
+            "nameEn": "26 May Stadium (FC Samgurali)",
+            "nameKa": "26 მაისის სტადიონი (სამგურალი)",
+            "x": round(scx, 2),
+            "z": round(scz, 2),
+            "lat": round(slat, 6),
+            "lon": round(slon, 6),
+            "elev": STADIUM_MAIN_ELEV,
+            "mainPitch": {
+                "osmId": f"way/{STADIUM_MAIN_PITCH_WAY_ID}",
+                "x": round(scx, 2),
+                "z": round(scz, 2),
+                "lat": round(slat, 6),
+                "lon": round(slon, 6),
+                "elev": STADIUM_MAIN_ELEV,
+                "lengthM": mp_len,
+                "widthM": mp_wid,
+                "bearingDeg": mp_brg,
+                "angle": mp_ang,
+                "areaM2": round(abs(signed_area(mp_ring)), 1),
+                "pts": _ring_to_flat(mp_ring),
+            },
+            "grandstands": [],
+            "buildings": [],
+            "gates": [],
+            "accessRoadWayIds": list(STADIUM_ACCESS_ROAD_WAY_IDS),
+            "footbridgeWayIds": list(STADIUM_FOOTBRIDGE_WAY_IDS),
+        }
+        if STADIUM_FENCE_WAY_ID in ways:
+            f_ring = clean_ring([latlon_to_xz(*nodes[n]) for n in ways[STADIUM_FENCE_WAY_ID]["nodes"] if n in nodes])
+            if signed_area(f_ring) < 0:
+                f_ring.reverse()
+            stadium["perimeterAreaM2"] = round(abs(signed_area(f_ring)), 1)
+            stadium["perimeterPts"] = _ring_to_flat(f_ring)
+        if STADIUM_TRACK_WAY_ID in ways:
+            tr_ring = clean_ring([latlon_to_xz(*nodes[n]) for n in ways[STADIUM_TRACK_WAY_ID]["nodes"] if n in nodes])
+            if signed_area(tr_ring) < 0:
+                tr_ring.reverse()
+            tcx, tcz = polygon_centroid(tr_ring)
+            tlat, tlon = xz_to_latlon(tcx, tcz)
+            inner_hole = list(reversed(mp_ring))
+            stadium["runningTrack"] = {
+                "osmId": f"way/{STADIUM_TRACK_WAY_ID}",
+                "x": round(tcx, 2),
+                "z": round(tcz, 2),
+                "lat": round(tlat, 6),
+                "lon": round(tlon, 6),
+                "elev": STADIUM_MAIN_ELEV,
+                "areaM2": round(abs(signed_area(tr_ring)), 1),
+                "pts": _ring_to_flat(tr_ring),
+                "innerHolePts": _ring_to_flat(inner_hole),
+            }
+        if STADIUM_EAST_PITCH_WAY_ID in ways:
+            ep_ring = clean_ring([latlon_to_xz(*nodes[n]) for n in ways[STADIUM_EAST_PITCH_WAY_ID]["nodes"] if n in nodes])
+            if signed_area(ep_ring) < 0:
+                ep_ring.reverse()
+            ecx, ecz = polygon_centroid(ep_ring)
+            elat, elon = xz_to_latlon(ecx, ecz)
+            ep_len, ep_wid, ep_brg, ep_ang = _rect_dims_and_bearing(ep_ring)
+            stadium["eastPitch"] = {
+                "osmId": f"way/{STADIUM_EAST_PITCH_WAY_ID}",
+                "x": round(ecx, 2),
+                "z": round(ecz, 2),
+                "lat": round(elat, 6),
+                "lon": round(elon, 6),
+                "elev": STADIUM_EAST_ELEV,
+                "lengthM": ep_len,
+                "widthM": ep_wid,
+                "bearingDeg": ep_brg,
+                "angle": ep_ang,
+                "areaM2": round(abs(signed_area(ep_ring)), 1),
+                "pts": _ring_to_flat(ep_ring),
+            }
+        if buildings_by_id and STADIUM_SW_PAVILION_WAY_ID in buildings_by_id:
+            swp = buildings_by_id[STADIUM_SW_PAVILION_WAY_ID]
+            stadium["swPavilion"] = {
+                "osmId": f"way/{STADIUM_SW_PAVILION_WAY_ID}",
+                "facadeId": swp["facadeId"],
+                "lm": swp["lm"],
+                "nameEn": swp["nameEn"],
+                "x": swp["cx"],
+                "z": swp["cz"],
+                "lat": swp["lat"],
+                "lon": swp["lon"],
+                "elev": swp["groundAvg"],
+                "heightM": swp["heightM"],
+                "areaM2": swp["areaM2"],
+                "frontEdge": swp["frontEdge"],
+                "pts": swp["pts"],
+            }
+        stadium_roles = {
+            1474694409: "north_grandstand",
+            1474694410: "west_grandstand",
+            1474694411: "sw_ticket_kiosk",
+            1474694412: "sw_gate_pavilion",
+            1474694413: "south_gatehouse",
+            1474694414: "clubhouse_hall",
+            1474694415: "nw_vip_pavilion",
+            1474694416: "west_stand_pavilion",
+            798872247: "sw_neoclassical_pavilion",
+            1473815062: "north_gate_chef_cafe",
+        }
+        if buildings_by_id:
+            for swid in STADIUM_GRANDSTAND_WAY_IDS:
+                if swid in buildings_by_id:
+                    gb = buildings_by_id[swid]
+                    stadium["grandstands"].append({
+                        "osmId": f"way/{swid}",
+                        "side": "north" if swid == 1474694409 else "west",
+                        "facadeId": gb["facadeId"],
+                        "lm": gb["lm"],
+                        "nameEn": gb["nameEn"],
+                        "x": gb["cx"],
+                        "z": gb["cz"],
+                        "lat": gb["lat"],
+                        "lon": gb["lon"],
+                        "elev": gb["groundAvg"],
+                        "heightM": gb["heightM"],
+                        "areaM2": gb["areaM2"],
+                        "frontEdge": gb["frontEdge"],
+                        "pts": gb["pts"],
+                    })
+            for bwid in STADIUM_BUILDING_WAY_IDS:
+                if bwid in buildings_by_id:
+                    sb = buildings_by_id[bwid]
+                    stadium["buildings"].append({
+                        "osmId": f"way/{bwid}",
+                        "role": stadium_roles.get(bwid, "stadium_building"),
+                        "facadeId": sb["facadeId"],
+                        "lm": sb["lm"],
+                        "x": sb["cx"],
+                        "z": sb["cz"],
+                        "elev": sb["groundAvg"],
+                        "heightM": sb["heightM"],
+                        "areaM2": sb["areaM2"],
+                    })
+        for gnid in STADIUM_GATE_NODE_IDS:
+            if gnid in nodes:
+                glat, glon = nodes[gnid]
+                gx, gz = latlon_to_xz(glat, glon)
+                stadium["gates"].append({
+                    "osmId": f"node/{gnid}",
+                    "role": "south_vehicle_gate",
+                    "x": gx,
+                    "z": gz,
+                    "lat": round(glat, 6),
+                    "lon": round(glon, 6),
+                    "elev": round(sampler.sample_xz(gx, gz), 2),
+                })
+        # Verified NE Gate on 26 Maisi / O. Ioseliani St (42.33002, 42.60622)
+        neg_lat, neg_lon = 42.33002, 42.60622
+        negx, negz = latlon_to_xz(neg_lat, neg_lon)
+        stadium["gates"].append({
+            "osmId": "verified/stadium_ne_gate",
+            "role": "ne_main_gate",
+            "x": negx,
+            "z": negz,
+            "lat": neg_lat,
+            "lon": neg_lon,
+            "elev": round(sampler.sample_xz(negx, negz), 2),
+        })
+        if buildings_by_id:
+            for gwid, grole in ((1474694413, "south_entrance_gatehouse"), (1473815062, "north_26maisi_gate")):
+                if gwid in buildings_by_id:
+                    gb = buildings_by_id[gwid]
+                    stadium["gates"].append({
+                        "osmId": f"way/{gwid}",
+                        "role": grole,
+                        "x": gb["cx"],
+                        "z": gb["cz"],
+                        "lat": gb["lat"],
+                        "lon": gb["lon"],
+                        "elev": gb["groundAvg"],
+                    })
+        mf["stadium26May"] = stadium
+
+    # 10. Shopping Mall Mertskhali / Old Univermag (4 Akaki Tsereteli St, relation/3999286)
+    if buildings_by_id and MERTSKHALI_REL_ID in buildings_by_id:
+        mb = buildings_by_id[MERTSKHALI_REL_ID]
+        mert = {
+            "osmId": f"relation/{MERTSKHALI_REL_ID}",
+            "outerWayId": f"way/{MERTSKHALI_OUTER_WAY_ID}",
+            "courtyardWayId": f"way/{MERTSKHALI_COURTYARD_WAY_ID}",
+            "facadeId": mb["facadeId"],
+            "lm": mb["lm"],
+            "nameEn": "Shopping Mall Mertskhali (Old Univermag, 4 Tsereteli St)",
+            "nameKa": "სავაჭრო ცენტრი მერცხალი",
+            "address": "4 Akaki Tsereteli St",
+            "x": mb["cx"],
+            "z": mb["cz"],
+            "lat": mb["lat"],
+            "lon": mb["lon"],
+            "elev": mb["groundAvg"],
+            "heightM": mb["heightM"],
+            "areaM2": mb["areaM2"],
+            "frontEdge": mb["frontEdge"],
+            "streetWayId": 100741293,
+        }
+        if MERTSKHALI_COURTYARD_WAY_ID in ways:
+            cy_ring = clean_ring([latlon_to_xz(*nodes[n]) for n in ways[MERTSKHALI_COURTYARD_WAY_ID]["nodes"] if n in nodes])
+            if signed_area(cy_ring) < 0:
+                cy_ring.reverse()
+            ccx, ccz = polygon_centroid(cy_ring)
+            clat, clon = xz_to_latlon(ccx, ccz)
+            mert["courtyard"] = {
+                "osmId": f"way/{MERTSKHALI_COURTYARD_WAY_ID}",
+                "x": round(ccx, 2),
+                "z": round(ccz, 2),
+                "lat": round(clat, 6),
+                "lon": round(clon, 6),
+                "elev": round(sampler.sample_xz(ccx, ccz), 2),
+                "areaM2": round(abs(signed_area(cy_ring)), 1),
+                "pts": _ring_to_flat(cy_ring),
+            }
+        mf["mertskhaliMall"] = mert
+
     return mf
 
 
 def render_verification_image(world, dem_grid, dem_meta):
-    """Renders a crisp, labeled top-down precision verification map of the micro-zone using PIL."""
-    W, H = 2200, 1850
+    """Renders a crisp, labeled top-down precision verification map of the expanded world using PIL."""
+    W, H = 2800, 1750
     PAD_L, PAD_R, PAD_T, PAD_B = 90, 90, 95, 95
     MAP_W = W - PAD_L - PAD_R
     MAP_H = H - PAD_T - PAD_B
@@ -1762,13 +2653,15 @@ def render_verification_image(world, dem_grid, dem_meta):
         "park": (54, 128, 72, 115),
         "forest": (36, 92, 52, 110),
         "grass": (82, 140, 78, 80),
-        "pitch": (110, 154, 92, 120),
+        "track": (184, 88, 66, 175),
+        "pitch": (110, 168, 92, 165),
         "plaza": (165, 162, 152, 140),
-        "water": (45, 132, 196, 210),
-        "pool": (56, 178, 224, 220),
+        "water": (45, 132, 196, 225),
+        "pool": (56, 178, 224, 225),
         "fountain_basin": (86, 200, 240, 235),
     }
-    for a in world["areas"]:
+    area_order = {"forest": 1, "park": 2, "grass": 3, "track": 4, "pitch": 5, "plaza": 6, "water": 7, "pool": 8, "fountain_basin": 9}
+    for a in sorted(world["areas"], key=lambda x: area_order.get(x["kind"], 3)):
         pts = [to_px(a["pts"][i], a["pts"][i + 1]) for i in range(0, len(a["pts"]), 2)]
         if len(pts) >= 3:
             draw.polygon(pts, fill=area_colors.get(a["kind"], (90, 130, 90, 80)))
@@ -1807,8 +2700,8 @@ def render_verification_image(world, dem_grid, dem_meta):
             fill = (232, 118, 72, 240) if b["ab"] else (78, 202, 218, 240)
             outline = (255, 248, 220, 255)
         elif b["lm"]:
-            fill = (160, 132, 92, 210)
-            outline = (220, 210, 180, 220)
+            fill = (182, 148, 96, 220)
+            outline = (235, 222, 188, 235)
         else:
             fill = (55, 62, 68, 205)
             outline = (130, 140, 146, 170)
@@ -1833,18 +2726,26 @@ def render_verification_image(world, dem_grid, dem_meta):
         font_lbl = ImageFont.load_default()
         font_sm = ImageFont.load_default()
 
-    # Label all 26 hero buildings with facadeId + elevation + height
+    # Label key hero & expanded named landmarks
     for b in world["buildings"]:
-        if not b["facadeId"]:
+        if not b["facadeId"] and b["lm"] not in (
+            "lakeside_restaurant", "stadium_north_grandstand", "stadium_west_grandstand",
+            "tskaltubo_plaza", "bathhouse_5", "bathhouse_1", "sanatorium_sinatle",
+            "sports_centre", "community_centre", "iveria", "church_transfiguration", "gelati",
+        ):
             continue
         cx, cz = to_px(b["cx"], b["cz"])
-        label = f"{b['facadeId']} ({b['groundAvg']:.0f}m +{b['heightM']:.1f}m)"
+        tag = b["facadeId"] or b["lm"]
+        label = f"{tag} ({b['groundAvg']:.0f}m +{b['heightM']:.1f}m)"
         draw.rectangle([cx - 2, cz - 13, cx + len(label) * 6.4 + 6, cz + 3], fill=(14, 18, 22, 205))
         draw.text((cx + 2, cz - 12), label, fill=(255, 248, 220, 255), font=font_lbl)
 
     # Mark microFeatures
     mf = world.get("microFeatures", {})
-    for key in ("roundabout", "parkGates", "minerFountain", "minerGate", "marketPlaza", "imeretiSquare", "avalianiTrafficLight"):
+    for key in (
+        "roundabout", "parkGates", "minerFountain", "minerGate", "marketPlaza",
+        "imeretiSquare", "avalianiTrafficLight", "mertskhaliMall", "stadium26May", "coldLake",
+    ):
         feat = mf.get(key)
         if not feat:
             continue
@@ -1864,15 +2765,15 @@ def render_verification_image(world, dem_grid, dem_meta):
     draw.rectangle([x0_px, y0_px, x1_px, y1_px], outline=(240, 228, 195, 255), width=2)
 
     title = (
-        f"TSKALTUBO MICRO-ZONE v3.0 — MAGNOLIA -> MINER -> AVALIANI -> BAZAAR & BUTANO "
+        f"TSKALTUBO EXPANDED PRECISION WORLD v4.0 — BUTANO -> MERTSKHALI -> MINER -> 26 MAY STADIUM -> COLD LAKE "
         f"({MIN_LAT:.4f}..{MAX_LAT:.4f}N, {MIN_LON:.4f}..{MAX_LON:.4f}E)"
     )
     draw.text((PAD_L, 24), title, fill=(248, 240, 218, 255), font=font_title)
     hero_cnt = sum(1 for b in world["buildings"] if b["facadeId"])
     subtitle = (
-        f"DEM {dem['nx']}x{dem['nz']} (~7.5m, 1:1 m ASL, {e_min:.1f}m-{e_max:.1f}m) | "
-        f"Hero Street-View Buildings: {hero_cnt} / {len(world['buildings'])} total | "
-        f"Roads: {len(world['roads'])} | Yellow arrow = Street-View frontEdge normal | Pink = microFeatures"
+        f"DEM {dem['nx']}x{dem['nz']} (~7.3m, 1:1 m ASL, {e_min:.1f}m-{e_max:.1f}m) | "
+        f"Hero Buildings: {hero_cnt} / {len(world['buildings'])} total | "
+        f"Roads: {len(world['roads'])} | WaterPolys: {len(world.get('waterPolys', []))} | Yellow = frontEdge | Pink = microFeatures"
     )
     draw.text((PAD_L, 58), subtitle, fill=(185, 202, 196, 255), font=font_lbl)
 
@@ -1893,7 +2794,7 @@ def render_verification_image(world, dem_grid, dem_meta):
 def main():
     with open(OSM_PATH) as f:
         osm = json.load(f)
-    sampler = TerrariumSampler(ELEV_META_PATH)
+    raw_sampler = TerrariumSampler(ELEV_META_PATH)
 
     nodes = {}
     node_tags = {}
@@ -1909,11 +2810,32 @@ def main():
         elif e["type"] == "relation":
             relations[e["id"]] = e
 
-    # Core micro-zone bounds in projected meters
+    # Extract exact OSM polygons for Cold Lake hydro-flattening & 26 May Stadium pitch/track grading
+    def _extract_way_ring(wid):
+        if wid not in ways:
+            return []
+        ring = clean_ring([latlon_to_xz(*nodes[n]) for n in ways[wid].get("nodes", []) if n in nodes])
+        if len(ring) >= 3 and signed_area(ring) < 0:
+            ring.reverse()
+        return ring
+
+    cold_lake_ring = _extract_way_ring(COLD_LAKE_WAY_ID)
+    stadium_track_ring = _extract_way_ring(STADIUM_TRACK_WAY_ID)
+    stadium_main_pitch_ring = _extract_way_ring(STADIUM_MAIN_PITCH_WAY_ID)
+    stadium_east_pitch_ring = _extract_way_ring(STADIUM_EAST_PITCH_WAY_ID)
+
+    sampler = ConditionedTerrariumSampler(
+        raw_sampler,
+        cold_lake_pts=cold_lake_ring,
+        stadium_track_pts=stadium_track_ring,
+        stadium_east_pitch_pts=stadium_east_pitch_ring,
+    )
+
+    # Core expanded world bounds in projected meters
     core_x_min, core_z_south = latlon_to_xz(MIN_LAT, MIN_LON)
     core_x_max, core_z_north = latlon_to_xz(MAX_LAT, MAX_LON)
 
-    # 1. Build full-resolution TRUE 1:1 meters ASL DEM grid (130x110, ~7.5m spacing!)
+    # 1. Build full-resolution TRUE 1:1 meters ASL DEM grid (224x138, ~7.3m spacing!)
     dem_x_min, dem_z_south = latlon_to_xz(DEM_MIN_LAT, DEM_MIN_LON)
     dem_x_max, dem_z_north = latlon_to_xz(DEM_MAX_LAT, DEM_MAX_LON)
     dem_grid = []
@@ -1946,7 +2868,7 @@ def main():
         "grid": dem_grid,
     }
 
-    # 2. Roads & Paths (ALL roads, lanes, service drives, steps, park paths inside micro-zone)
+    # 2. Roads & Paths (ALL roads, lanes, service drives, steps, park paths inside expanded world)
     road_priority = {
         "primary": 1, "primary_link": 1,
         "secondary": 2, "secondary_link": 2,
@@ -1969,7 +2891,8 @@ def main():
         if not any(in_core_latlon(lat, lon, margin_deg=0.0005) for lat, lon in raw_ll):
             continue
         pts_xz = [latlon_to_xz(lat, lon) for lat, lon in raw_ll]
-        pts_3d = subdivide_polyline(pts_xz, sampler, max_seg_m=8.0)
+        min_road_elev = COLD_LAKE_RENDER_ELEV + 0.45 if wid in LAKESIDE_PIER_BRIDGE_WAY_IDS else None
+        pts_3d = subdivide_polyline(pts_xz, sampler, max_seg_m=8.0, min_elev=min_road_elev)
 
         is_bridge = t.get("bridge") in ("yes", "viaduct", "suspension")
         bridge_type = (t.get("bridge:structure") or "standard") if is_bridge else ""
@@ -1994,6 +2917,14 @@ def main():
             bx, bz = pts_xz[i + 1]
             road_segments_for_front.append((ax, az, bx, bz, prio))
 
+    # Pre-index named OSM POI nodes for enriching unnamed non-registry context buildings
+    named_poi_nodes = []
+    for nid, nt in node_tags.items():
+        n_en = nt.get("name:en") or nt.get("name") or ""
+        if n_en and any(k in nt for k in ("amenity", "shop", "tourism", "office", "leisure", "craft", "historic")):
+            nx_p, nz_p = latlon_to_xz(*nodes[nid])
+            named_poi_nodes.append((nx_p, nz_p, n_en, nt.get("name") or n_en, nt))
+
     # 3. Buildings (ways + multipolygon relations with inner courtyard holes!)
     mp_member_ways = set()
     for r in relations.values():
@@ -2004,6 +2935,7 @@ def main():
                     mp_member_ways.add(m["ref"])
 
     buildings = []
+    buildings_by_id = {}
     verification_landmarks = []
 
     def add_building(eid, outer_pts, hole_rings, tags, is_relation=False):
@@ -2067,6 +2999,16 @@ def main():
             lm_key = ""
             name_en = tags.get("name:en") or tags.get("name") or ""
             name_ka = tags.get("name") or ""
+            if not name_en:
+                # Attach contained OSM named POI inside unnamed building footprint (e.g. shops/cafes)
+                bxs = [p[0] for p in pts]
+                bzs = [p[1] for p in pts]
+                bx0, bx1, bz0, bz1 = min(bxs), max(bxs), min(bzs), max(bzs)
+                for px_n, pz_n, n_en, n_ka, _nt in named_poi_nodes:
+                    if bx0 <= px_n <= bx1 and bz0 <= pz_n <= bz1 and point_in_poly(px_n, pz_n, pts):
+                        name_en = n_en
+                        name_ka = n_ka
+                        break
             abandoned = 1 if (
                 tags.get("abandoned") == "yes"
                 or tags.get("ruins") == "yes"
@@ -2084,6 +3026,8 @@ def main():
                     lvl = 3
                 elif bld_tag == "apartments":
                     lvl = 4 if area > 500 else 3
+                elif bld_tag == "grandstand":
+                    lvl = 3
                 elif bld_tag in ("school", "public", "civic", "hospital"):
                     lvl = 2
                 elif bld_tag in ("garages", "garage", "shed", "service", "roof", "hut"):
@@ -2101,13 +3045,15 @@ def main():
 
             if bld_tag == "hotel" or tags.get("tourism") == "hotel":
                 kind, style, facade_color, roof_style = "hotel", "hotel", "#e4dcd0", "hipped"
+            elif bld_tag == "grandstand":
+                kind, style, facade_color, roof_style = "civic", "modernist", "#cfd5d8", "flat"
             elif bld_tag in ("retail", "commercial") or tags.get("shop") or in_bazaar_zone:
                 kind, style, facade_color, roof_style = "commercial", "commercial", "#dad2c4", "flat" if lvl == 1 else "hipped"
             elif bld_tag == "apartments" or (lvl >= 4 and area > 340):
                 kind, style, facade_color, roof_style = "apartment", "modernist", "#cfc8bc", "flat"
             elif bld_tag in ("school", "public", "civic", "kindergarten") or tags.get("amenity") in ("school", "townhall", "kindergarten"):
                 kind, style, facade_color, roof_style = "civic", "stalinist", "#ddd4c1", "hipped"
-            elif bld_tag in ("garages", "garage", "service", "shed"):
+            elif bld_tag in ("garages", "garage", "service", "shed", "roof"):
                 kind, style, facade_color, roof_style = "service", "modernist", "#b9b5ad", "flat"
             else:
                 kind, style, facade_color, roof_style = "house", "georgian", "#e4dac7", "hipped"
@@ -2166,7 +3112,24 @@ def main():
             "pts": flat_pts,
             "holes": clean_holes,
         }
+        # Preserve optional OSM address & semantic tags when present (100% backward-compatible)
+        if reg and reg.get("address"):
+            b_obj["address"] = reg["address"]
+        if tags.get("addr:street"):
+            b_obj["addrStreet"] = tags["addr:street"]
+        if tags.get("addr:housenumber"):
+            b_obj["addrNumber"] = tags["addr:housenumber"]
+        if tags.get("building") and tags["building"] != "yes":
+            b_obj["osmBuilding"] = tags["building"]
+        if tags.get("amenity"):
+            b_obj["osmAmenity"] = tags["amenity"]
+        if tags.get("shop"):
+            b_obj["osmShop"] = tags["shop"]
+        if tags.get("tourism"):
+            b_obj["osmTourism"] = tags["tourism"]
+
         buildings.append(b_obj)
+        buildings_by_id[eid] = b_obj
 
         if facade_id or lm_key:
             verification_landmarks.append({
@@ -2221,10 +3184,11 @@ def main():
                         matched_holes.append(iring)
                 add_building(rid if idx == 0 else rid * 100 + idx, oring, matched_holes, t, is_relation=True)
 
-    # 4. Areas (Central Park north rim, gardens, forests, pitches, fountain basins, surface parking plazas)
+    # 4. Areas & Structured WaterPolys (Cold Lake, Central Park, Lakeside Park, Stadium pitches & track, pools, plazas)
     areas = []
+    water_polys = []
 
-    def classify_area(t):
+    def classify_area(t, eid=None):
         if t.get("amenity") == "fountain":
             return "fountain_basin"
         if t.get("leisure") == "swimming_pool":
@@ -2233,13 +3197,18 @@ def main():
             return "water"
         if t.get("leisure") == "park":
             return "park"
-        if t.get("leisure") in ("pitch", "stadium", "sports_centre"):
+        if t.get("leisure") == "track":
+            return "track"
+        if eid == STADIUM_REL_ID or t.get("leisure") == "sports_centre":
+            # Stadium perimeter compound is manicured lawn, NOT a giant pitch painting over grandstands!
+            return "grass"
+        if t.get("leisure") in ("pitch", "stadium"):
             return "pitch"
         if t.get("landuse") == "forest" or t.get("natural") == "wood":
             return "forest"
         if t.get("landuse") in ("meadow", "grass", "recreation_ground") or t.get("natural") == "scrub":
             return "grass"
-        if t.get("amenity") == "parking" and t.get("parking") == "surface":
+        if t.get("amenity") == "parking" and t.get("parking") in (None, "surface"):
             return "plaza"
         return None
 
@@ -2256,6 +3225,10 @@ def main():
         if signed_area(ring) < 0:
             ring.reverse()
 
+        # Cut main FIFA pitch out of running track so track is a clean hollow oval ring
+        if eid == STADIUM_TRACK_WAY_ID and stadium_main_pitch_ring and not hole_rings:
+            hole_rings = [stadium_main_pitch_ring]
+
         clean_holes = []
         for hr in hole_rings:
             h = clean_ring(hr)
@@ -2267,30 +3240,103 @@ def main():
                     flat_h.extend([round(hx, 2), round(hz, 2)])
                 clean_holes.append(flat_h)
 
-        elevs = [sampler.sample_xz(px, pz) for px, pz in ring]
         cx, cz = polygon_centroid(ring)
-        elevs.append(sampler.sample_xz(cx, cz))
         flat = []
         for px, pz in ring:
             flat.extend([round(px, 2), round(pz, 2)])
+
+        name_en = tags.get("name:en") or tags.get("name") or ""
+        name_ka = tags.get("name") or ""
+
+        if eid == COLD_LAKE_WAY_ID:
+            # Hydro-flattened Cold Lake (Tsivi Tba): exact flat water level nested inside carved DEM basin!
+            name_en = "Cold Lake (Tsivi Tba)"
+            name_ka = "ტბა ცივი"
+            elev_min = COLD_LAKE_WATER_ELEV
+            elev_max = COLD_LAKE_WATER_ELEV
+            elev_avg = COLD_LAKE_WATER_ELEV
+        elif eid == STADIUM_MAIN_PITCH_WAY_ID:
+            name_en = name_en or "26 May Stadium Main Pitch"
+            name_ka = name_ka or "26 მაისის სტადიონის მოედანი"
+            elev_min = elev_max = elev_avg = STADIUM_MAIN_ELEV
+        elif eid == STADIUM_TRACK_WAY_ID:
+            name_en = name_en or "26 May Stadium Running Track"
+            name_ka = name_ka or "26 მაისის სტადიონის სარბენი ბილიკი"
+            elev_min = elev_max = elev_avg = STADIUM_MAIN_ELEV
+        elif eid == STADIUM_EAST_PITCH_WAY_ID:
+            name_en = name_en or "26 May Stadium East Training Pitch"
+            name_ka = name_ka or "სტადიონის სავარჯიშო მოედანი"
+            elev_min = elev_max = elev_avg = STADIUM_EAST_ELEV
+        elif eid == STADIUM_REL_ID:
+            name_en = "26 May Stadium (FC Samgurali)"
+            name_ka = "26 მაისის სტადიონი"
+            elevs = [sampler.sample_xz(px, pz) for px, pz in ring] + [sampler.sample_xz(cx, cz)]
+            elev_min = round(min(elevs), 2)
+            elev_max = round(max(elevs), 2)
+            elev_avg = round(sum(elevs) / len(elevs), 2)
+        elif eid == LAKESIDE_PARK_WAY_ID:
+            name_en = name_en or "Cold Lake Promenade Park"
+            name_ka = name_ka or "ცივი ტბის პარკი"
+            elevs = [sampler.sample_xz(px, pz) for px, pz in ring] + [sampler.sample_xz(cx, cz)]
+            elev_min = round(min(elevs), 2)
+            elev_max = round(max(elevs), 2)
+            elev_avg = round(sum(elevs) / len(elevs), 2)
+        else:
+            elevs = [sampler.sample_xz(px, pz) for px, pz in ring] + [sampler.sample_xz(cx, cz)]
+            elev_min = round(min(elevs), 2)
+            elev_max = round(max(elevs), 2)
+            elev_avg = round(sum(elevs) / len(elevs), 2)
+
         areas.append({
             "id": eid,
             "kind": area_kind,
-            "nameEn": tags.get("name:en") or tags.get("name") or "",
-            "nameKa": tags.get("name") or "",
-            "elevMin": round(min(elevs), 2),
-            "elevMax": round(max(elevs), 2),
-            "elevAvg": round(sum(elevs) / len(elevs), 2),
+            "nameEn": name_en,
+            "nameKa": name_ka,
+            "elevMin": elev_min,
+            "elevMax": elev_max,
+            "elevAvg": elev_avg,
             "pts": flat,
             "holes": clean_holes,
         })
+
+        if area_kind == "water":
+            wlat, wlon = xz_to_latlon(cx, cz)
+            is_cold_lake = (eid == COLD_LAKE_WAY_ID)
+            shore_elevs = [sampler.sample_xz(px, pz) for px, pz in ring]
+            water_elev = COLD_LAKE_WATER_ELEV if is_cold_lake else elev_avg
+            render_elev = round(COLD_LAKE_RENDER_ELEV, 2) if is_cold_lake else round(
+                (elev_max + 0.14) if (elev_max - elev_min < 1.2) else (elev_avg + 0.18), 2
+            )
+            bed_elev = COLD_LAKE_BED_ELEV if is_cold_lake else round(water_elev - 0.85, 2)
+            water_polys.append({
+                "id": eid,
+                "osmId": f"way/{eid}",
+                "kind": tags.get("water") or ("lake" if is_cold_lake else "pond"),
+                "nameEn": name_en or "Central Park Pond",
+                "nameKa": name_ka or "პარკის ტბორი",
+                "cx": round(cx, 2),
+                "cz": round(cz, 2),
+                "lat": round(wlat, 6),
+                "lon": round(wlon, 6),
+                "areaM2": round(area, 1),
+                "perimeterM": round(poly_perimeter(ring), 1),
+                "waterElevM": water_elev,
+                "renderWaterElevM": render_elev,
+                "bedElevM": bed_elev,
+                "depthM": round(render_elev - bed_elev, 2),
+                "shorelineElevMin": round(min(shore_elevs), 2),
+                "shorelineElevMax": round(max(shore_elevs), 2),
+                "pts": flat,
+                "holes": clean_holes,
+                "bridgeWayIds": list(LAKESIDE_PIER_BRIDGE_WAY_IDS + LAKESIDE_SHORE_BRIDGE_WAY_IDS) if is_cold_lake else [],
+            })
 
     area_mp_ways = set()
     for rid, r in sorted(relations.items()):
         t = r.get("tags", {})
         if t.get("type") != "multipolygon":
             continue
-        ak = classify_area(t)
+        ak = classify_area(t, eid=rid)
         if not ak:
             continue
         outer_wids = [m["ref"] for m in r.get("members", []) if m["type"] == "way" and m.get("role", "outer") in ("outer", "")]
@@ -2309,13 +3355,13 @@ def main():
         t = w.get("tags", {})
         if "building" in t or wid in LANDMARK_REGISTRY:
             continue
-        ak = classify_area(t)
+        ak = classify_area(t, eid=wid)
         if not ak:
             continue
         pts = [latlon_to_xz(*nodes[n]) for n in w.get("nodes", []) if n in nodes]
         add_area(wid, pts, [], ak, t)
 
-    # 5. Waterways inside micro-zone (if any streams/canals cross the bbox)
+    # 5. Waterways inside expanded world (Tskaltubostskali & Cold Lake feeder/outlet streams)
     waterways = []
     for wid, w in sorted(ways.items()):
         t = w.get("tags", {})
@@ -2334,14 +3380,14 @@ def main():
         waterways.append({
             "id": wid,
             "kind": ww_kind,
-            "name": t.get("name:en") or t.get("name") or "Tskaltubostskali",
+            "name": t.get("name:en") or t.get("name") or ("Cold Lake Stream" if wid in LAKESIDE_STREAM_WAY_IDS else "Tskaltubostskali"),
             "widthM": width_m,
             "culvert": is_culvert,
             "pts": pts_3d,
         })
 
-    # 6. Verified microFeatures (roundabout, parkGates, minerFountain, minerGate, marketPlaza, imeretiSquare, avalianiTrafficLight)
-    micro_features = build_micro_features(ways, nodes, sampler)
+    # 6. Verified microFeatures (original 7 + coldLake, stadium26May, mertskhaliMall)
+    micro_features = build_micro_features(ways, nodes, sampler, buildings_by_id=buildings_by_id)
 
     # 7. POIs & OSM Trees
     pois = []
@@ -2395,6 +3441,9 @@ def main():
         ("minerFountain", "fountain"),
         ("minerGate", "monument"),
         ("imeretiSquare", "square"),
+        ("mertskhaliMall", "commercial"),
+        ("stadium26May", "stadium"),
+        ("coldLake", "lake"),
     ):
         feat = micro_features.get(mf_key)
         if feat:
@@ -2411,7 +3460,7 @@ def main():
                 "nameKa": feat["nameKa"],
             })
 
-    # Assemble world pack (100% backward-compatible + microFeatures + facadeId)
+    # Assemble world pack (100% backward-compatible + waterPolys + expanded microFeatures)
     world = {
         "schemaVersion": "3.0-micro-streetview",
         "origin": {
@@ -2438,6 +3487,7 @@ def main():
         "roads": roads,
         "buildings": buildings,
         "areas": areas,
+        "waterPolys": water_polys,
         "waterways": waterways,
         "pois": pois,
         "trees": osm_trees,
@@ -2482,6 +3532,13 @@ def main():
                 "baseElev": BASE_ELEV,
                 "verticalScale": 1.0,
             },
+            "hydroConditioning": {
+                "coldLakeWaterElevM": COLD_LAKE_WATER_ELEV,
+                "coldLakeRenderElevM": round(COLD_LAKE_RENDER_ELEV, 2),
+                "coldLakeBedElevM": COLD_LAKE_BED_ELEV,
+                "stadiumMainPitchElevM": STADIUM_MAIN_ELEV,
+                "stadiumEastPitchElevM": STADIUM_EAST_ELEV,
+            },
             "coreMinElevM": dem_out["minElev"],
             "coreMaxElevM": dem_out["maxElev"],
             "coreReliefM": round(dem_out["maxElev"] - dem_out["minElev"], 2),
@@ -2496,11 +3553,13 @@ def main():
             "namedLandmarks": len(verification_landmarks),
             "areas": len(areas),
             "areasWithHoles": sum(1 for a in areas if a["holes"]),
+            "waterPolys": len(water_polys),
             "waterways": len(waterways),
             "pois": len(pois),
             "osmTrees": len(osm_trees),
             "worldJsonSizeKB": round(size_kb, 1),
         },
+        "waterPolys": water_polys,
         "microFeatures": micro_features,
         "heroBuildings": hero_landmarks,
         "landmarks": hero_landmarks + context_landmarks,
@@ -2510,12 +3569,12 @@ def main():
 
     render_verification_image(world, dem_grid, sampler.meta)
 
-    print(f"\n=== MICRO-ZONE BUILD COMPLETE (v3.0-micro-streetview) ===")
+    print(f"\n=== EXPANDED PRECISION WORLD BUILD COMPLETE (v3.0-micro-streetview / Stadium+ColdLake) ===")
     print(f"World JSON: {OUT_WORLD_PATH} ({size_kb:.1f} KB)")
     print(f"Report JSON: {OUT_REPORT_PATH}")
-    print(f"Micro-Zone Extent: {world['bounds']['widthM']:.1f}m E-W x {world['bounds']['heightM']:.1f}m N-S")
+    print(f"Playable World Extent: {world['bounds']['widthM']:.1f}m E-W x {world['bounds']['heightM']:.1f}m N-S")
     print(f"Origin: ({ORIGIN_LAT}, {ORIGIN_LON}) | DEM: {DEM_NX}x{DEM_NZ} ({report['elevation']['demGrid']['dxM']}m x {report['elevation']['demGrid']['dzM']}m, 1:1 m ASL, baseElev={BASE_ELEV}, range {dem_out['minElev']}m-{dem_out['maxElev']}m)")
-    print(f"Features: {len(roads)} roads, {len(buildings)} buildings ({len(hero_landmarks)} hero Street-View facades, {len(courtyard_buildings)} w/ courtyard holes), {len(areas)} areas, {len(waterways)} waterways, {len(pois)} POIs, {len(osm_trees)} OSM trees")
+    print(f"Features: {len(roads)} roads ({sum(1 for r in roads if r['bridge'])} bridges), {len(buildings)} buildings ({len(hero_landmarks)} hero Street-View facades, {len(courtyard_buildings)} w/ courtyard holes), {len(areas)} areas, {len(water_polys)} waterPolys, {len(waterways)} waterways, {len(pois)} POIs, {len(osm_trees)} OSM trees")
     print(f"\n{'facadeId':23s} | {'OSM ID':14s} | {'Lat':>9s} {'Lon':>9s} | {'X':>7s} {'Z':>7s} | {'GndAvg':>6s} {'H':>5s} {'Roof':>6s} | {'Brg':>5s} {'EdgeL':>5s} {'RdM':>5s} | Holes")
     print("-" * 132)
     for lm in hero_landmarks:

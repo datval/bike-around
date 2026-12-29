@@ -458,6 +458,8 @@ function mergeStaticMeshesByMaterial(rootGroup) {
 
     const hasUv = !!geo.attributes.uv;
     const hasAcross = !!geo.attributes.aRoadAcross;
+    const hasShore = !!geo.attributes.aShoreDist;
+    const hasDepth = !!geo.attributes.aWaterDepth;
     const key = [
       obj.material.uuid,
       obj.renderOrder,
@@ -465,6 +467,8 @@ function mergeStaticMeshesByMaterial(rootGroup) {
       obj.receiveShadow ? 1 : 0,
       hasUv ? 1 : 0,
       hasAcross ? 1 : 0,
+      hasShore ? 1 : 0,
+      hasDepth ? 1 : 0,
     ].join('|');
 
     let list = buckets.get(key);
@@ -486,6 +490,8 @@ function mergeStaticMeshesByMaterial(rootGroup) {
     const template = list[0];
     const hasUv = !!template.geometry.attributes.uv;
     const hasAcross = !!template.geometry.attributes.aRoadAcross;
+    const hasShore = !!template.geometry.attributes.aShoreDist;
+    const hasDepth = !!template.geometry.attributes.aWaterDepth;
 
     let totalVerts = 0;
     let totalIdx = 0;
@@ -500,6 +506,8 @@ function mergeStaticMeshesByMaterial(rootGroup) {
     const normOut = new Float32Array(totalVerts * 3);
     const uvOut = hasUv ? new Float32Array(totalVerts * 2) : null;
     const acrossOut = hasAcross ? new Float32Array(totalVerts) : null;
+    const shoreOut = hasShore ? new Float32Array(totalVerts) : null;
+    const depthOut = hasDepth ? new Float32Array(totalVerts) : null;
     const idxOut = totalVerts > 65535 ? new Uint32Array(totalIdx) : new Uint16Array(totalIdx);
 
     let vCursor = 0;
@@ -513,6 +521,8 @@ function mergeStaticMeshesByMaterial(rootGroup) {
       const normA = geo.attributes.normal;
       const uvA = geo.attributes.uv;
       const acrossA = geo.attributes.aRoadAcross;
+      const shoreA = geo.attributes.aShoreDist;
+      const depthA = geo.attributes.aWaterDepth;
 
       relMat.multiplyMatrices(invRoot, mesh.matrixWorld);
       normMat.getNormalMatrix(relMat);
@@ -541,6 +551,12 @@ function mergeStaticMeshesByMaterial(rootGroup) {
         if (acrossOut && acrossA) {
           acrossOut[vCursor + v] = acrossA.getX(v);
         }
+        if (shoreOut && shoreA) {
+          shoreOut[vCursor + v] = shoreA.getX(v);
+        }
+        if (depthOut && depthA) {
+          depthOut[vCursor + v] = depthA.getX(v);
+        }
       }
 
       if (geo.index) {
@@ -562,6 +578,8 @@ function mergeStaticMeshesByMaterial(rootGroup) {
     mergedGeo.setAttribute('normal', new THREE.BufferAttribute(normOut, 3));
     if (uvOut) mergedGeo.setAttribute('uv', new THREE.BufferAttribute(uvOut, 2));
     if (acrossOut) mergedGeo.setAttribute('aRoadAcross', new THREE.BufferAttribute(acrossOut, 1));
+    if (shoreOut) mergedGeo.setAttribute('aShoreDist', new THREE.BufferAttribute(shoreOut, 1));
+    if (depthOut) mergedGeo.setAttribute('aWaterDepth', new THREE.BufferAttribute(depthOut, 1));
     mergedGeo.setIndex(new THREE.BufferAttribute(idxOut, 1));
     mergedGeo.computeBoundingSphere();
 
@@ -873,6 +891,258 @@ function patchWaterShader(material, waterUniforms, opts = {}) {
 }
 
 /**
+ * Photorealistic Colchis Emerald/Olive Lake Water shader (Cold Lake / Tsivi Tba & Central Park Ponds):
+ * - Dual-layer scrolling tangent-space normal perturbation (`tex.normals.waterNormal`) + micro-shimmer
+ *   with seamless analytical 4-wave fallback when normalMap is absent
+ * - Per-vertex depth & shoreline-distance color absorption: sunlit shallow jade-olive near banks ->
+ *   Colchis emerald-olive mid-shelf -> deep reflective emerald-teal in basin center
+ * - Live grazing-angle Fresnel sky reflection & sunlit directional specular glints on wave crests
+ * - Soft shoreline alpha feathering (ZERO harsh polygon clip, ZERO Z-fighting)
+ */
+function patchLakeWaterShader(material, waterUniforms, opts = {}) {
+  const {
+    tag = 'coldlake',
+    shallowColor = '#5d7344',
+    midColor = '#2a5541',
+    deepColor = '#123938',
+    skyTintColor = '#8ec0de',
+  } = opts;
+
+  const uShallowCol = { value: new THREE.Color(shallowColor) };
+  const uMidCol = { value: new THREE.Color(midColor) };
+  const uDeepCol = { value: new THREE.Color(deepColor) };
+  const uSkyTint = { value: new THREE.Color(skyTintColor) };
+
+  material.customProgramCacheKey = () => `colchis-lake-water-v1-${tag}`;
+  material.onBeforeCompile = (shader) => {
+    shader.uniforms.uWaterTime = waterUniforms.uWaterTime;
+    shader.uniforms.uShallowCol = uShallowCol;
+    shader.uniforms.uMidCol = uMidCol;
+    shader.uniforms.uDeepCol = uDeepCol;
+    shader.uniforms.uSkyTint = uSkyTint;
+
+    shader.vertexShader = shader.vertexShader
+      .replace(
+        '#include <common>',
+        `#include <common>
+        attribute float aShoreDist;
+        attribute float aWaterDepth;
+        varying vec3 vWaterWorldPos;
+        varying float vShoreDist;
+        varying float vWaterDepth;`
+      )
+      .replace(
+        '#include <worldpos_vertex>',
+        `#include <worldpos_vertex>
+        vec4 lwWp = modelMatrix * vec4( transformed, 1.0 );
+        vWaterWorldPos = lwWp.xyz;
+        vShoreDist = aShoreDist;
+        vWaterDepth = aWaterDepth;`
+      );
+
+    shader.fragmentShader = shader.fragmentShader
+      .replace(
+        '#include <common>',
+        `#include <common>
+        uniform float uWaterTime;
+        uniform vec3 uShallowCol;
+        uniform vec3 uMidCol;
+        uniform vec3 uDeepCol;
+        uniform vec3 uSkyTint;
+        varying vec3 vWaterWorldPos;
+        varying float vShoreDist;
+        varying float vWaterDepth;
+        ${NOISE_GLSL_HELPERS}`
+      )
+      .replace(
+        '#include <map_fragment>',
+        `#include <map_fragment>
+        vec2 lwXZ = vWaterWorldPos.xz;
+        float lwN1 = rwNoise(rwRot(lwXZ * 0.055, 0.866, 0.500) + vec2(uWaterTime * 0.014, -uWaterTime * 0.011));
+        float lwN2 = rwNoise(rwRot(lwXZ * 0.175 + vec2(9.4, -14.2), 0.540, -0.841));
+        float lwSilt = rwNoise(lwXZ * 0.28 + vec2(-6.1, 4.7));
+
+        // Depth-based shoreline absorption: lighter jade-olive near banks -> deep reflective emerald center
+        float lwShoreFactor = smoothstep(0.4, 15.0, vShoreDist);
+        float lwDepthFactor = smoothstep(0.18, 1.85, max(vWaterDepth, 0.0));
+        float lwBasinT = clamp(lwShoreFactor * 0.62 + lwDepthFactor * 0.38 + (lwN1 - 0.5) * 0.14, 0.0, 1.0);
+
+        vec3 lwShallow = uShallowCol * (0.86 + 0.26 * lwSilt);
+        vec3 lwBodyCol = mix(lwShallow, uMidCol, smoothstep(0.0, 0.48, lwBasinT));
+        lwBodyCol = mix(lwBodyCol, uDeepCol, smoothstep(0.38, 1.0, lwBasinT));
+        lwBodyCol *= (0.92 + 0.16 * (lwN1 * 0.6 + lwN2 * 0.4));
+
+        // Subtle organic olive/moss bank tint right along the shallow water edge (0..3.5m)
+        float lwReedEdge = (1.0 - smoothstep(0.5, 4.2, vShoreDist)) * smoothstep(0.45, 0.85, lwN2);
+        lwBodyCol = mix(lwBodyCol, lwShallow * vec3(1.06, 1.02, 0.78), lwReedEdge * 0.38);
+
+        diffuseColor.rgb = lwBodyCol;
+        // Soft edge feathering right at the bank line so shoreline blends organically with zero Z-fighting
+        float lwEdgeFeather = smoothstep(0.0, 0.72, vShoreDist);
+        diffuseColor.a = mix(0.70, 0.96, smoothstep(0.35, 5.0, vShoreDist)) * lwEdgeFeather;
+        `
+      )
+      .replace(
+        '#include <normal_fragment_maps>',
+        `
+        vec3 lwWorldN = vec3(0.0, 1.0, 0.0);
+        #ifdef USE_NORMALMAP_TANGENTSPACE
+          vec2 lwUv1 = lwXZ * 0.088 + vec2(uWaterTime * 0.024, uWaterTime * 0.017);
+          vec2 lwUv2 = rwRot(lwXZ * 0.142, 0.788, -0.616) + vec2(-uWaterTime * 0.019, uWaterTime * 0.028);
+          vec2 lwUv3 = rwRot(lwXZ * 0.290, 0.342, 0.940) + vec2(uWaterTime * 0.036, -uWaterTime * 0.031);
+          vec3 lwNt1 = texture2D( normalMap, lwUv1 ).xyz * 2.0 - 1.0;
+          vec3 lwNt2 = texture2D( normalMap, lwUv2 ).xyz * 2.0 - 1.0;
+          vec3 lwNt3 = texture2D( normalMap, lwUv3 ).xyz * 2.0 - 1.0;
+          vec2 lwTilt = (lwNt1.xy * 0.48 + lwNt2.xy * 0.36 + lwNt3.xy * 0.16) * normalScale;
+          vec3 lwMapN = normalize(vec3(lwTilt, max(0.32, lwNt1.z * lwNt2.z)));
+          lwWorldN = normalize(vec3(lwTilt.x * 1.15, 1.0, lwTilt.y * 1.15));
+          normal = normalize( tbn * lwMapN );
+        #else
+          float lwA = lwXZ.x * 0.92 + lwXZ.y * 0.64 + uWaterTime * 1.15;
+          float lwB = lwXZ.x * -0.78 + lwXZ.y * 1.24 - uWaterTime * 0.92;
+          float lwC = lwXZ.x * 2.10 - lwXZ.y * 1.55 + uWaterTime * 1.85;
+          float lwD = lwXZ.x * 3.40 + lwXZ.y * 2.95 - uWaterTime * 2.40;
+          vec3 lwWorldPerturb = vec3(
+            (cos(lwA) * 0.45 - cos(lwB) * 0.38 + cos(lwC) * 0.22 + cos(lwD) * 0.12) * 0.11,
+            0.0,
+            (cos(lwA) * 0.30 + cos(lwB) * 0.52 - cos(lwC) * 0.18 + cos(lwD) * 0.12) * 0.11
+          );
+          lwWorldN = normalize(vec3(lwWorldPerturb.x, 1.0, lwWorldPerturb.z));
+          normal = normalize( normal + mat3(viewMatrix) * lwWorldPerturb );
+        #endif
+        `
+      )
+      .replace(
+        '#include <clearcoat_normal_fragment_maps>',
+        `#include <clearcoat_normal_fragment_maps>
+        #ifdef USE_CLEARCOAT
+          clearcoatNormal = normalize(mix(nonPerturbedNormal, normal, 0.90));
+        #endif
+        `
+      )
+      .replace(
+        '#include <opaque_fragment>',
+        `
+        // Grazing-angle Fresnel sky reflection & crisp sunlit directional specular wave glints
+        vec3 lwViewDir = normalize(cameraPosition - vWaterWorldPos);
+        float lwNdotV = clamp(dot(lwWorldN, lwViewDir), 0.0, 1.0);
+        float lwFresnel = pow(1.0 - lwNdotV, 3.8);
+        #ifdef USE_FOG
+          float lwSkyLum = clamp(length(fogColor) * 0.85, 0.06, 1.10);
+          vec3 lwSkyRefl = mix(uSkyTint * lwSkyLum, fogColor * 1.08, 0.42);
+        #else
+          float lwSkyLum = 0.85;
+          vec3 lwSkyRefl = uSkyTint * 0.82;
+        #endif
+        outgoingLight = mix(outgoingLight, lwSkyRefl, lwFresnel * 0.56);
+
+        // Crisp sunlit specular glints across rippled wave facets (scales cleanly w/ daylight brightness)
+        vec3 lwSunDir = normalize(vec3(0.42, 0.72, 0.55));
+        vec3 lwHalfV = normalize(lwSunDir + lwViewDir);
+        float lwGlint = pow(max(dot(lwWorldN, lwHalfV), 0.0), 180.0) * 1.35
+                      + pow(max(dot(lwWorldN, lwHalfV), 0.0), 42.0) * 0.14;
+        outgoingLight += vec3(1.0, 0.97, 0.88) * lwGlint * lwSkyLum * smoothstep(0.15, 1.4, vShoreDist);
+        #include <opaque_fragment>
+        `
+      );
+  };
+}
+
+/**
+ * Adds crisp cross-field mowed FIFA stadium turf stripes aligned mathematically to the
+ * pitch's exact OBB long axis + fine organic turf blade micro-variation.
+ */
+function patchStadiumTurfShader(material, pitchBasis, opts = {}) {
+  const { stripeWidthM = 5.5, stripeContrast = 0.068, tag = 'mainpitch' } = opts;
+  const uPitchOrigin = { value: new THREE.Vector2(pitchBasis.cx, pitchBasis.cz) };
+  const uPitchAxisL = { value: new THREE.Vector2(pitchBasis.axLx, pitchBasis.axLz) };
+
+  material.customProgramCacheKey = () => `stadium-turf-v1-${tag}`;
+  material.onBeforeCompile = (shader) => {
+    shader.uniforms.uPitchOrigin = uPitchOrigin;
+    shader.uniforms.uPitchAxisL = uPitchAxisL;
+
+    shader.vertexShader = shader.vertexShader
+      .replace(
+        '#include <common>',
+        `#include <common>
+        varying vec3 vTurfWorldPos;`
+      )
+      .replace(
+        '#include <worldpos_vertex>',
+        `#include <worldpos_vertex>
+        vTurfWorldPos = (modelMatrix * vec4( transformed, 1.0 )).xyz;`
+      );
+
+    shader.fragmentShader = shader.fragmentShader
+      .replace(
+        '#include <common>',
+        `#include <common>
+        uniform vec2 uPitchOrigin;
+        uniform vec2 uPitchAxisL;
+        varying vec3 vTurfWorldPos;
+        ${NOISE_GLSL_HELPERS}`
+      )
+      .replace(
+        '#include <map_fragment>',
+        `
+        vec2 tfXZ = vTurfWorldPos.xz;
+        float tfLocalU = dot(tfXZ - uPitchOrigin, uPitchAxisL);
+        float tfStripePhase = fract(tfLocalU / ${(stripeWidthM * 2.0).toFixed(3)});
+        float tfStripe = smoothstep(0.015, 0.045, tfStripePhase) * (1.0 - smoothstep(0.485, 0.515, tfStripePhase));
+        float tfMicro = rwNoise(rwRot(tfXZ * 0.45, 0.809, 0.588)) * 0.55 + rwNoise(tfXZ * 0.11) * 0.45;
+        #ifdef USE_MAP
+          vec4 sampledDiffuseColor = texture2D( map, vMapUv );
+          vec4 tfMacro = texture2D( map, rwRot(vMapUv, 0.809, 0.588) * 0.25 + vec2(1.7, -2.3) );
+          sampledDiffuseColor.rgb = mix(sampledDiffuseColor.rgb, tfMacro.rgb, 0.30);
+          diffuseColor *= sampledDiffuseColor;
+        #endif
+        diffuseColor.rgb *= (1.0 + (tfStripe * 2.0 - 1.0) * ${stripeContrast.toFixed(4)} + (tfMicro - 0.5) * 0.065);
+        diffuseColor.rgb *= mix(vec3(0.98, 1.01, 0.96), vec3(1.03, 1.01, 0.97), tfStripe);
+        `
+      );
+  };
+}
+
+/**
+ * Adds fine weathered rubber-granule tartan surface variation to the 26 May Stadium running track.
+ */
+function patchRunningTrackShader(material, tag = 'track') {
+  material.customProgramCacheKey = () => `stadium-track-v1-${tag}`;
+  material.onBeforeCompile = (shader) => {
+    shader.vertexShader = shader.vertexShader
+      .replace(
+        '#include <common>',
+        `#include <common>
+        varying vec3 vTrackWorldPos;`
+      )
+      .replace(
+        '#include <worldpos_vertex>',
+        `#include <worldpos_vertex>
+        vTrackWorldPos = (modelMatrix * vec4( transformed, 1.0 )).xyz;`
+      );
+
+    shader.fragmentShader = shader.fragmentShader
+      .replace(
+        '#include <common>',
+        `#include <common>
+        varying vec3 vTrackWorldPos;
+        ${NOISE_GLSL_HELPERS}`
+      )
+      .replace(
+        '#include <map_fragment>',
+        `#include <map_fragment>
+        vec2 trXZ = vTrackWorldPos.xz;
+        float trN1 = rwNoise(rwRot(trXZ * 0.09, 0.866, 0.5));
+        float trN2 = rwNoise(rwRot(trXZ * 0.65, 0.54, -0.84));
+        float trGrit = rwNoise(trXZ * 3.2) * 2.0 - 1.0;
+        diffuseColor.rgb *= (0.93 + 0.14 * (trN1 * 0.6 + trN2 * 0.4) + trGrit * 0.03);
+        `
+      );
+  };
+}
+
+/**
  * Builds all real OpenStreetMap roads, unified seamless plain-asphalt junction plazas
  * (Miner Junction Plaza with exact June 2026 road markings, Shota Rustaveli Roundabout
  * + NE Approach Fan, Avaliani x Tsereteli Junction Pad), continuous raised concrete
@@ -904,7 +1174,8 @@ export function buildRoadsAndWater(worldData, terrain, textures) {
     curb: { pos: [], uv: [], norm: [], idx: [] },
     embankment: { pos: [], uv: [], norm: [], idx: [] },
     plazaPaint: { pos: [], uv: [], norm: [], idx: [] },
-    stream: { pos: [], uv: [], norm: [], idx: [], yOff: 0.09 },
+    creekBed: { pos: [], uv: [], norm: [], idx: [], yOff: 0.055 },
+    stream: { pos: [], uv: [], norm: [], idx: [], yOff: 0.10 },
     basinWall: { pos: [], uv: [], norm: [], idx: [] },
   };
 
@@ -1117,6 +1388,51 @@ export function buildRoadsAndWater(worldData, terrain, textures) {
 
   function isInsideImeretiPad(x, z, pad = 0) {
     return isInsideOrNearPoly(x, z, imeretiJunctionPadFlat, pad);
+  }
+
+  // E. SW 26 May Stadium Roundabout (Rustaveli East x Otia Ioseliani St, centered at (355.1, 98.8))
+  const swRbCx = 355.1;
+  const swRbCz = 98.8;
+  const swRbInnerR = 6.2;
+  const swRbOuterR = 13.8;
+  const swRbSegs = 36;
+  const swRbOuterPts = [];
+  const swRbInnerHolePts = [];
+  for (let i = 0; i < swRbSegs; i++) {
+    const a = (i / swRbSegs) * Math.PI * 2;
+    swRbOuterPts.push([swRbCx + Math.cos(a) * swRbOuterR, swRbCz + Math.sin(a) * swRbOuterR]);
+    swRbInnerHolePts.push([swRbCx + Math.cos(a) * swRbInnerR, swRbCz + Math.sin(a) * swRbInnerR]);
+  }
+  const swStadiumRbOuterFlat = pts2DToFlat(swRbOuterPts);
+  const swStadiumRbInnerHoleFlat = pts2DToFlat(swRbInnerHolePts);
+
+  function isInsideSwStadiumRoundabout(x, z, pad = 0) {
+    const d = Math.hypot(x - swRbCx, z - swRbCz);
+    return d >= swRbInnerR - pad && d <= swRbOuterR + pad;
+  }
+
+  // Precompute top-level waterPolys bounding boxes for fast water-inclusion queries
+  const waterPolyBounds = (worldData.waterPolys || [])
+    .filter((wp) => wp.pts && wp.pts.length >= 6)
+    .map((wp) => {
+      let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
+      for (let i = 0; i < wp.pts.length; i += 2) {
+        const px = wp.pts[i], pz = wp.pts[i + 1];
+        if (px < minX) minX = px;
+        if (px > maxX) maxX = px;
+        if (pz < minZ) minZ = pz;
+        if (pz > maxZ) maxZ = pz;
+      }
+      return { wp, minX, maxX, minZ, maxZ };
+    });
+
+  function isInWaterPoly(x, z, pad = 0) {
+    for (let i = 0; i < waterPolyBounds.length; i++) {
+      const wb = waterPolyBounds[i];
+      if (x < wb.minX - pad || x > wb.maxX + pad || z < wb.minZ - pad || z > wb.maxZ + pad) continue;
+      if (isInsideOrNearPoly(x, z, wb.wp.pts, pad)) return true;
+    }
+    return false;
   }
 
   // Spatial segments + 2D grid hash for O(1) nearest-street lookup & intersection detection
@@ -1455,6 +1771,19 @@ export function buildRoadsAndWater(worldData, terrain, textures) {
     1109617857, 1109617858, 1109617861, 1241707584, 1264780193,
   ]);
 
+  // SW Stadium Roundabout arcs replaced by seamless annular roundabout pad (still kept in roadSegments!)
+  const SW_STADIUM_RB_SKIP_IDS = new Set([910410863, 1214048915]);
+
+  // Cold Lake custom piers & arched pedestrian footbridges built by dedicated architectural builders (still kept in roadSegments!)
+  const COLD_LAKE_CUSTOM_BRIDGE_IDS = new Set([
+    1172522383, // NW Wooden Pier w/ teal-and-white vertical slat railings
+    1172522384, // Restaurant Lakeside Over-Water Walkway Pier & Triangular Dining Deck
+    964526325, // Arched Concrete & 4-Rail Silver Steel Eastern Channel Pedestrian Footbridge
+    1172522386, // Far-East Cove Pedestrian Footbridge
+    1172522382, // Restaurant pier terrace approach stub (integrated into custom pier ramp)
+    1172522385, // NW pier terrace approach stub (integrated into NW concrete terrace pad)
+  ]);
+
   // ONLY true two-way major highways receive subtle faded center-dash asphaltPrimary!
   // All of Lado Avaliani, Rustaveli Magnolia->Miner, one-ways, links, and roundabouts use seamless unmarked asphaltPlain.
   const PRIMARY_HIGHWAY_IDS = new Set([
@@ -1465,6 +1794,16 @@ export function buildRoadsAndWater(worldData, terrain, textures) {
     205384986, // East Shota Rustaveli St (east of x=205)
     263463996, // 26 Maisi St
     1279578993, // Niko Lortkipanidze St
+    // Expanded eastern & northern two-way major boulevards
+    798872248, // Rustaveli St SE (SW Stadium Roundabout -> Hotel Argo -> Tskaltubo Plaza)
+    372731307, // Rustaveli St South extension
+    1365675811, // Rustaveli St South
+    130738834, // 26 Maisi St (North of Stadium)
+    1229975341, // 26 Maisi St (SW Cold Lake Promenade boulevard)
+    100742088, // Deda Ena St (NE)
+    629054791, // Deda Ena St (E)
+    100743282, // Deda Ena St (SE)
+    693240474, // Niko Lortkipanidze St (North)
   ]);
 
   const sidewalkCandidates = [];
@@ -1477,7 +1816,11 @@ export function buildRoadsAndWater(worldData, terrain, textures) {
     if (pts.length < 2) continue;
 
     const isRustaveliEastMagnolia = numId === 127168682;
-    const isSkipPlazaWay = MINER_PLAZA_SKIP_IDS.has(numId) || RB_PLAZA_SKIP_IDS.has(numId);
+    const isSkipPlazaWay =
+      MINER_PLAZA_SKIP_IDS.has(numId) ||
+      RB_PLAZA_SKIP_IDS.has(numId) ||
+      SW_STADIUM_RB_SKIP_IDS.has(numId);
+    const isColdLakeCustomBridge = COLD_LAKE_CUSTOM_BRIDGE_IDS.has(numId);
     const nameLow = (r.nameEn || '').toLowerCase();
     const isAvaliani = nameLow.includes('avaliani');
     const isParkPath =
@@ -1536,8 +1879,8 @@ export function buildRoadsAndWater(worldData, terrain, textures) {
       addSegToGrid(segIdx, x0, z0, x1, z1);
     }
 
-    // Skip emitting individual spaghetti ribbons/embankments/sidewalks for unified Miner & Roundabout plaza ways
-    if (isSkipPlazaWay) continue;
+    // Skip emitting generic ribbons/embankments/sidewalks for unified plaza ways & custom Cold Lake piers/bridges
+    if (isSkipPlazaWay || isColdLakeCustomBridge) continue;
 
     // Trim ONLY the visual ribbon overlap cleanly where incoming corridors meet the unified Miner Plaza
     let renderPts = pts;
@@ -1709,6 +2052,7 @@ export function buildRoadsAndWater(worldData, terrain, textures) {
     // Explicit junction plazas draw their own continuous outer curbs & pavements
     if (isInsideMinerPlaza(x, z, 0.0)) return true;
     if (isInsideRoundaboutPlaza(x, z, 0.0)) return true;
+    if (isInsideSwStadiumRoundabout(x, z, 0.4)) return true;
     if (isInsideTsereteliPad(x, z, 0.0)) return true;
     if (isInsideImeretiPad(x, z, 0.0)) return true;
 
@@ -1748,6 +2092,7 @@ export function buildRoadsAndWater(worldData, terrain, textures) {
   function isPointInAnyDrivableRoad(x, z, selfRIdx = -1, pad = 0.0) {
     if (isInsideMinerPlaza(x, z, pad)) return true;
     if (isInsideRoundaboutPlaza(x, z, pad)) return true;
+    if (isInsideSwStadiumRoundabout(x, z, pad)) return true;
     if (isInsideTsereteliPad(x, z, pad)) return true;
     if (isInsideImeretiPad(x, z, pad)) return true;
 
@@ -2053,20 +2398,60 @@ export function buildRoadsAndWater(worldData, terrain, textures) {
   sidewalkStats.explicit.roundaboutNorth = pushExplicitCurbAndSidewalk(rbNorthPostCurbPts, -1, 2.2, 0.27);
   // 4. Roundabout South / Central Park Gate side (walking 123->67, right normal (-1) points South toward Central Park!)
   sidewalkStats.explicit.roundaboutSouth = pushExplicitCurbAndSidewalk(rbSouthParkCurbPts, -1, 2.2, 0.27);
+  // 5. SW 26 May Stadium Roundabout central island concrete curb ring (r = 6.2m, +1 normal points inward onto island)
+  {
+    const islandClosed = [...swRbInnerHolePts, swRbInnerHolePts[0]];
+    sidewalkStats.explicit.swStadiumIsland = pushExplicitCurbAndSidewalk(islandClosed, +1, 0.72, 0.27);
+  }
 
   // =========================================================================
-  // 2. OPEN WATERWAYS (Tskaltubostskali stream & canal, skipping culverts!)
+  // 2. OPEN WATERWAYS (Tskaltubostskali stream, canal & Cold Lake feeder/outflow creeks)
   // =========================================================================
+  const coldLakeStreamSet = new Set((mf.coldLake?.streamWayIds || []).map((id) => Number(id)));
   for (const w of worldData.waterways || []) {
     if (w.culvert) continue;
-    const pts = extractXYPts(w.pts);
-    if (pts.length < 2) continue;
+    const rawPts = extractXYPts(w.pts);
+    if (rawPts.length < 2) continue;
+    const isColdLakeStream = coldLakeStreamSet.has(Number(w.id));
     const width = w.widthM || (w.kind === 'canal' || w.kind === 'river' ? 6.0 : 2.4);
-    pushRibbon(buckets.stream, pts, width * 0.5, buckets.stream.yOff, 0.08, {
-      isBridge: false,
-      maxStep: 5.5,
-      worldSpaceUV: false,
-    });
+
+    // Split polyline cleanly at Cold Lake / waterPoly shoreline so stream ribbons never cut across lake water
+    const subRuns = [];
+    let curRun = [];
+    for (let i = 0; i < rawPts.length; i++) {
+      const p = rawPts[i];
+      const insideWater = isInWaterPoly(p[0], p[1], -0.4);
+      if (insideWater) {
+        if (curRun.length >= 2) subRuns.push(curRun);
+        curRun = [];
+      } else {
+        curRun.push(p);
+      }
+    }
+    if (curRun.length >= 2) subRuns.push(curRun);
+
+    for (const run of subRuns) {
+      if (isColdLakeStream) {
+        // Shallow dark-pebble Colchis creek bed peeking cleanly on both banks of flowing water ribbon
+        pushRibbon(buckets.creekBed, run, width * 0.5 + 0.62, buckets.creekBed.yOff, 0.24, {
+          isBridge: false,
+          maxStep: 4.5,
+          worldSpaceUV: true,
+          worldUVScale: 0.28,
+        });
+        pushRibbon(buckets.stream, run, Math.max(0.75, width * 0.44), buckets.stream.yOff + 0.015, 0.09, {
+          isBridge: false,
+          maxStep: 4.5,
+          worldSpaceUV: false,
+        });
+      } else {
+        pushRibbon(buckets.stream, run, width * 0.5, buckets.stream.yOff, 0.08, {
+          isBridge: false,
+          maxStep: 5.5,
+          worldSpaceUV: false,
+        });
+      }
+    }
   }
 
   function finalizeBucket(bucket, material, renderOrder = 0, castShadow = false) {
@@ -2339,7 +2724,7 @@ export function buildRoadsAndWater(worldData, terrain, textures) {
   const waterUniforms = {
     uWaterTime: { value: 0 },
   };
-  const waterNormalTex = normals.water || null;
+  const waterNormalTex = normals.waterNormal || safeTextures.materials?.waterNormal || normals.water || null;
   if (waterNormalTex) {
     waterNormalTex.wrapS = THREE.RepeatWrapping;
     waterNormalTex.wrapT = THREE.RepeatWrapping;
@@ -2393,6 +2778,196 @@ export function buildRoadsAndWater(worldData, terrain, textures) {
     speed2X: -0.018,
     speed2Z: 0.028,
     proceduralAmp: 0.11,
+  });
+
+  // Photorealistic Colchis Emerald/Olive Lake Water (Cold Lake / Tsivi Tba & Central Park Ponds)
+  const lakeWaterMat = new THREE.MeshPhysicalMaterial({
+    color: '#ffffff',
+    roughness: 0.06,
+    metalness: 0.04,
+    clearcoat: 1.0,
+    clearcoatRoughness: 0.045,
+    ior: 1.333,
+    reflectivity: 0.96,
+    envMapIntensity: 1.78,
+    normalMap: waterNormalTex,
+    normalScale: new THREE.Vector2(0.34, 0.34),
+    transparent: true,
+    depthWrite: false,
+    opacity: 1.0,
+  });
+  patchLakeWaterShader(lakeWaterMat, waterUniforms, {
+    tag: 'colchis-lake',
+    shallowColor: '#5f7646',
+    midColor: '#295642',
+    deepColor: '#133b39',
+    skyTintColor: '#8ec0de',
+  });
+
+  // Bright sparkling turquoise pool water for NE Lakeside Swimming Pools (way/1172522388 & 1172522389)
+  const turquoisePoolWaterMat = new THREE.MeshPhysicalMaterial({
+    color: '#1ebad0',
+    roughness: 0.05,
+    metalness: 0.03,
+    clearcoat: 1.0,
+    clearcoatRoughness: 0.04,
+    ior: 1.333,
+    reflectivity: 0.96,
+    envMapIntensity: 1.88,
+    normalMap: waterNormalTex,
+    normalScale: new THREE.Vector2(0.24, 0.24),
+    transparent: true,
+    opacity: 0.88,
+  });
+  patchWaterShader(turquoisePoolWaterMat, waterUniforms, {
+    tag: 'turquoise-pool',
+    uvScale1: 0.28,
+    uvScale2: 0.39,
+    speed1X: 0.028,
+    speed1Z: 0.021,
+    speed2X: -0.022,
+    speed2Z: 0.031,
+    proceduralAmp: 0.10,
+  });
+
+  // Cold Lake cobblestone promenade/terrace, dark-pebble creek bed & wooden pier plank materials
+  const lakesideCobbleTex =
+    safeTextures.materials?.lakesideCobble || paverForecourtTex || safeTextures.parkPaver || null;
+  const woodPierTex =
+    safeTextures.materials?.woodPierPlanks || sidewalkTex || safeTextures.stonePlinth || null;
+
+  const lakesideCobbleMat = makeSurfacePBRMat(
+    {
+      map: lakesideCobbleTex,
+      color: safeTextures.materials?.lakesideCobble ? '#cfc7b8' : '#c0b9ac',
+      metalness: 0.01,
+      polygonOffset: true,
+      polygonOffsetFactor: -1.65,
+      polygonOffsetUnits: -1.65,
+    },
+    'lakesideCobble',
+    { fallbackKey: 'paver', normalScale: 1.08, bumpScale: 0.06, aoIntensity: 0.88, fallbackRoughness: 0.86, envMapIntensity: 0.84 }
+  );
+  patchSidewalkConcreteShader(lakesideCobbleMat, { isPaver: true, tag: 'lakecobble' });
+
+  const creekBedMat = makeSurfacePBRMat(
+    {
+      map: lakesideCobbleTex || stoneWallTex,
+      color: '#4b4940',
+      metalness: 0.02,
+      polygonOffset: true,
+      polygonOffsetFactor: -0.8,
+      polygonOffsetUnits: -0.8,
+    },
+    'lakesideCobble',
+    { fallbackKey: 'stone', normalScale: 0.95, bumpScale: 0.06, fallbackRoughness: 0.64, envMapIntensity: 0.9 }
+  );
+
+  const woodPierMat = makeSurfacePBRMat(
+    {
+      map: woodPierTex,
+      color: safeTextures.materials?.woodPierPlanks ? '#dfd2c0' : '#8b6545',
+      metalness: 0.01,
+    },
+    'woodPierPlanks',
+    { fallbackKey: 'stone', normalScale: 0.82, bumpScale: 0.04, fallbackRoughness: 0.82, envMapIntensity: 0.78 }
+  );
+
+  // Architectural Cold Lake railings, balustrades & pool deck materials (shared so merged to 1 draw call each!)
+  const lakeSteelRailMat = new THREE.MeshStandardMaterial({
+    color: '#bfc6cc',
+    roughness: 0.38,
+    metalness: 0.56,
+    envMapIntensity: 1.05,
+  });
+  const silverBridgeRailMat = new THREE.MeshStandardMaterial({
+    color: '#d4dae0',
+    roughness: 0.30,
+    metalness: 0.74,
+    envMapIntensity: 1.18,
+  });
+  const pierTealMat = new THREE.MeshStandardMaterial({
+    color: '#2c8e92',
+    roughness: 0.70,
+    metalness: 0.04,
+    envMapIntensity: 0.82,
+  });
+  const pierWhiteMat = new THREE.MeshStandardMaterial({
+    color: '#eceee9',
+    roughness: 0.68,
+    metalness: 0.03,
+    envMapIntensity: 0.82,
+  });
+  const pierDarkMetalMat = new THREE.MeshStandardMaterial({
+    color: '#24292f',
+    roughness: 0.36,
+    metalness: 0.64,
+    envMapIntensity: 1.08,
+  });
+  const pierGlassMat = new THREE.MeshPhysicalMaterial({
+    color: '#b8e0e4',
+    roughness: 0.07,
+    metalness: 0.08,
+    ior: 1.5,
+    reflectivity: 0.92,
+    envMapIntensity: 1.45,
+    transparent: true,
+    opacity: 0.34,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+  });
+  const poolDeckMat = makeSurfacePBRMat(
+    {
+      map: sidewalkTex,
+      color: '#d8d5cc',
+      metalness: 0.01,
+    },
+    'sidewalk',
+    { fallbackKey: 'paver', normalScale: 0.72, fallbackRoughness: 0.82, envMapIntensity: 0.82 }
+  );
+  const poolBasinTileMat = new THREE.MeshStandardMaterial({
+    color: '#6ad2df',
+    roughness: 0.36,
+    metalness: 0.04,
+    envMapIntensity: 0.95,
+  });
+
+  // 26 May Stadium ground surface materials (sky-blue inner apron, brick-red tartan track, raised white markings)
+  const trackBlueApronMat = makeSurfacePBRMat(
+    {
+      map: sidewalkTex,
+      color: '#5fa7cd',
+      metalness: 0.01,
+      polygonOffset: true,
+      polygonOffsetFactor: -1.15,
+      polygonOffsetUnits: -1.15,
+    },
+    'sidewalk',
+    { normalScale: 0.45, fallbackRoughness: 0.86, envMapIntensity: 0.78 }
+  );
+  const trackRedTex = safeTextures.materials?.stadiumTrackRed || sidewalkTex || null;
+  const trackRedMat = makeSurfacePBRMat(
+    {
+      map: trackRedTex,
+      color: safeTextures.materials?.stadiumTrackRed ? '#d4b8b0' : '#a84434',
+      metalness: 0.01,
+      polygonOffset: true,
+      polygonOffsetFactor: -1.65,
+      polygonOffsetUnits: -1.65,
+    },
+    'stadiumTrackRed',
+    { fallbackKey: 'sidewalk', normalScale: 0.62, fallbackRoughness: 0.88, envMapIntensity: 0.78 }
+  );
+  patchRunningTrackShader(trackRedMat, 'stadium-red');
+
+  const stadiumLineMat = new THREE.MeshStandardMaterial({
+    color: '#f2f2eb',
+    roughness: 0.82,
+    metalness: 0.01,
+    envMapIntensity: 0.72,
+    polygonOffset: true,
+    polygonOffsetFactor: -3.2,
+    polygonOffsetUnits: -3.2,
   });
 
   // Forecourt & commercial apron materials (sits cleanly at +0.18..0.20m below roads & sidewalks)
@@ -2593,14 +3168,41 @@ export function buildRoadsAndWater(worldData, terrain, textures) {
   );
   addDrapedPolygon(tsereteliPadFlat, junctionPlazaMat, 0.27, 0.11, 2.4, 5, [], 'avaliani-tsereteli-junction-pad');
   addDrapedPolygon(imeretiJunctionPadFlat, junctionPlazaMat, 0.27, 0.11, 2.4, 5, [], 'imereti-y-junction-pad');
+  addDrapedPolygon(
+    swStadiumRbOuterFlat,
+    junctionPlazaMat,
+    0.27,
+    0.11,
+    2.4,
+    5,
+    [swStadiumRbInnerHoleFlat],
+    'sw-stadium-roundabout-pad'
+  );
 
   const minerFountainOsmNum = mf.minerFountain?.osmId
     ? Number(String(mf.minerFountain.osmId).replace(/\D/g, ''))
     : 960644338;
 
+  // Areas replaced by dedicated photorealistic builders (Cold Lake, Central Park Ponds, NE Pools, 26 May Stadium)
+  const handledAreaIds = new Set();
+  for (const wp of worldData.waterPolys || []) {
+    if (wp.id !== undefined) handledAreaIds.add(Number(wp.id));
+  }
+  for (const pl of mf.coldLake?.pools || []) {
+    const pid = Number(String(pl.osmId || pl.id || '').replace(/\D/g, ''));
+    if (pid) handledAreaIds.add(pid);
+  }
+  for (const stObj of [mf.stadium26May?.mainPitch, mf.stadium26May?.runningTrack, mf.stadium26May?.eastPitch]) {
+    if (stObj) {
+      const sid = Number(String(stObj.osmId || stObj.id || '').replace(/\D/g, ''));
+      if (sid) handledAreaIds.add(sid);
+    }
+  }
+
   for (const area of worldData.areas || []) {
     if (!area.pts || area.pts.length < 6) continue;
     if (area.kind === 'fountain_basin' && area.id === minerFountainOsmNum) continue;
+    if (handledAreaIds.has(Number(area.id))) continue;
 
     const contour = flatToVec2(area.pts);
     const holeContours = (area.holes || []).filter((h) => h.length >= 6).map(flatToVec2);
@@ -2893,6 +3495,1584 @@ export function buildRoadsAndWater(worldData, terrain, textures) {
   const butanoApron = makeFrontApronPoly('busstation_butano', 12.5, 4.0, 4.0);
   if (butanoApron) registerForecourt(butanoApron, forecourtConcreteMat, 0.20, 0.22, 4.5);
 
+  // 15. Shopping Mall Mertskhali (Old Univermag, rel/3999286, 4 Akaki Tsereteli St)
+  //     Clean paved asphalt parking forecourt bridging Akaki Tsereteli St right into the open piloti colonnade
+  //     (Fine 2.4m conforming mesh along full 86.6m sloped frontage — ZERO bare grass apron or south colonnade pokes!)
+  registerForecourt(
+    [
+      -19.5, 89.0,
+      -34.8, 45.0,
+      -41.5, 16.0,
+      -43.5, -14.5,
+      -10.5, -16.5,
+      -32.5, 1.0,
+      -9.5, 85.5,
+    ],
+    forecourtAsphaltMat,
+    0.205,
+    0.11,
+    2.6,
+    2
+  );
+  // Under-piloti weathered concrete arcade floor extending 13.8m deep (strictly past the -10.4m recessed commercial
+  // back wall and central stair threshold) with fine 2.0m terrain-conforming subdivision along the entire sloped 86.6m front!
+  const mertskhaliArcade = makeFrontApronPoly('old_univermag', 3.2, 3.0, 3.5, 13.8);
+  if (mertskhaliArcade) {
+    registerForecourt(mertskhaliArcade, forecourtConcreteMat, 0.25, 0.24, 2.0, 3);
+  }
+
+  // 16. West Akaki Tsereteli St Hexagonal-Paver Sidewalk & Commercial Plazas
+  //     Continuous interlocking hexagonal-paver sidewalk fronting 1 Akaki Tsereteli St,
+  //     Cafe Chveni Qalaqi (ჩვენი ქალაქი), and the wide Cream Shopping Gallery / 5 Tsereteli St plaza!
+  registerForecourt(
+    [
+      -55.5, 65.0,
+      -34.8, 63.0,
+      -42.0, 35.0,
+      -46.2, 18.0,
+      -47.5, -16.5,
+      -50.2, -59.0,
+      -51.5, -96.5,
+      -70.5, -96.5,
+      -71.5, -56.0,
+      -71.0, -16.5,
+      -58.5, -15.5,
+      -57.8, 21.0,
+      -52.2, 32.0,
+    ],
+    forecourtPaverMat,
+    0.205,
+    0.30,
+    4.2,
+    2
+  );
+
+  // 17. Hotel Nikala & Mertskhali Banquet Hall (42.33045, 42.59885) Flagstone Parking Plaza
+  //     Bridges Hotel Nikala / Pharmadepot / DAILY / Mertskhali Banquet Hall cleanly to Akaki Tsereteli St
+  registerForecourt(
+    [
+      -106.5, -236.0,
+      -57.5, -235.0,
+      -43.5, -224.0,
+      -44.0, -198.0,
+      -62.5, -199.0,
+      -105.0, -214.0,
+    ],
+    lakesideCobbleMat,
+    0.202,
+    0.42,
+    4.2,
+    2
+  );
+
+  // 18. 26 May Stadium SW Cobblestone Plaza (fronting swPavilion way/798872247) & Concourse Walkways
+  //     Wraps swPavilion cleanly in crisp stone cobbles and rings the circular plaza tree planter island (451.1, 120.3)
+  {
+    const swPlanterHole = [];
+    const swPlanterPts2D = [];
+    const swPlanterSegs = 32;
+    for (let i = 0; i < swPlanterSegs; i++) {
+      const a = (i / swPlanterSegs) * Math.PI * 2;
+      const px = 451.1 + Math.cos(a) * 14.2;
+      const pz = 120.3 + Math.sin(a) * 14.2;
+      swPlanterHole.push(px, pz);
+      swPlanterPts2D.push([px, pz]);
+    }
+    const swStadiumPlazaFlat = [
+      376.0, 96.0,
+      388.0, 74.0,
+      416.0, 56.0,
+      455.0, 52.0,
+      482.0, 86.0,
+      478.0, 144.0,
+      442.0, 150.0,
+      418.0, 126.0,
+      392.0, 114.0,
+    ];
+    pavedForecourtPolys.push(swStadiumPlazaFlat);
+    addDrapedPolygon(
+      swStadiumPlazaFlat,
+      lakesideCobbleMat,
+      0.195,
+      0.48,
+      4.5,
+      2,
+      [swPlanterHole],
+      'stadium-sw-cobblestone-plaza'
+    );
+    // Crisp circular stone curb edging framing the SW stadium plaza tree planter island (+1 points inward)
+    pushExplicitCurbAndSidewalk([...swPlanterPts2D, swPlanterPts2D[0]], +1, 0.45, 0.195);
+
+    // Clean compact paved forecourt squarely around South Gatehouse (way/1474694413) linking smoothly
+    // to the SW cobblestone plaza (replaces spiky angular bow-tie apron!)
+    registerForecourt(
+      [
+        438.5, 48.0,
+        442.0, 23.5,
+        467.5, 22.0,
+        472.5, 48.5,
+        456.0, 55.5,
+      ],
+      forecourtConcreteMat,
+      0.19,
+      0.22,
+      4.0,
+      2
+    );
+
+    // Neat uniform 5.2m-wide pedestrian concourse walkway linking South Gatehouse toward the SE training pitch
+    registerForecourt(
+      [
+        466.0, 32.0,
+        514.0, -9.5,
+        517.5, -5.5,
+        469.5, 36.0,
+      ],
+      forecourtConcreteMat,
+      0.188,
+      0.22,
+      4.5,
+      2
+    );
+
+    // North & West grandstand entry concourse walkway apron (linking VIP pavilion, north gate & Chef Cafe)
+    registerForecourt(
+      [
+        446.0, -80.0,
+        502.0, -132.0,
+        556.0, -176.0,
+        564.0, -167.0,
+        512.0, -122.0,
+        456.0, -71.0,
+      ],
+      forecourtConcreteMat,
+      0.188,
+      0.22,
+      4.8,
+      2
+    );
+  }
+
+  // =========================================================================
+  // 3b-lake. COLD LAKE / TSIVI TBA (`waterPolys`), SHORELINE, PIERS,
+  //          ARCHED FOOTBRIDGES & NE SWIMMING POOLS
+  // =========================================================================
+  {
+    const coldLakeGroup = new THREE.Group();
+    coldLakeGroup.name = 'cold-lake-architecture';
+
+    // Helper: add a 3D oriented box beam/rail/post/glass panel from p0=[x,y,z] to p1=[x,y,z]
+    function addBeam3D(parent, p0, p1, w, h, mat, renderOrder = 0, castShadow = true, name = '') {
+      const dx = p1[0] - p0[0];
+      const dy = p1[1] - p0[1];
+      const dz = p1[2] - p0[2];
+      const len = Math.hypot(dx, dy, dz);
+      if (len < 0.02) return null;
+      const mx = (p0[0] + p1[0]) * 0.5;
+      const my = (p0[1] + p1[1]) * 0.5;
+      const mz = (p0[2] + p1[2]) * 0.5;
+      const horiz = Math.hypot(dx, dz);
+      let mesh;
+      if (horiz < 1e-4) {
+        mesh = new THREE.Mesh(new THREE.BoxGeometry(w, len, h), mat);
+        mesh.position.set(mx, my, mz);
+      } else {
+        mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, len), mat);
+        mesh.position.set(mx, my, mz);
+        mesh.lookAt(p1[0], p1[1], p1[2]);
+      }
+      mesh.castShadow = castShadow;
+      mesh.receiveShadow = true;
+      mesh.renderOrder = renderOrder;
+      if (name) mesh.name = name;
+      parent.add(mesh);
+      return mesh;
+    }
+
+    // Helper: add a vertical cylindrical post/piling at (x, z) from yBot to yTop
+    function addPostCyl(parent, x, z, yBot, yTop, radius, mat, segs = 6, castShadow = true, renderOrder = 5) {
+      const h = yTop - yBot;
+      if (h <= 0.02) return null;
+      const m = new THREE.Mesh(new THREE.CylinderGeometry(radius, radius, h, segs), mat);
+      m.position.set(x, (yBot + yTop) * 0.5, z);
+      m.castShadow = castShadow;
+      m.receiveShadow = true;
+      m.renderOrder = renderOrder;
+      parent.add(m);
+      return m;
+    }
+
+    // Helper: build a flat level polygon deck slab with vertical perimeter skirt
+    function addLevelPolygonDeck(
+      parent,
+      flatPts,
+      topY,
+      thickness,
+      topMat,
+      sideMat,
+      uvScale = 0.25,
+      name = '',
+      opts = {}
+    ) {
+      const {
+        topRenderOrder = 4,
+        sideRenderOrder = 4,
+        topCastShadow = true,
+        sideCastShadow = true,
+      } = opts;
+      if (!flatPts || flatPts.length < 6) return;
+      const contour = flatToVec2(flatPts);
+      const faces = THREE.ShapeUtils.triangulateShape(contour, []);
+      if (faces.length === 0) return;
+
+      const pos = [];
+      const norm = [];
+      const uv = [];
+      const idx = [];
+      for (const v of contour) {
+        pos.push(v.x, topY, v.y);
+        norm.push(0, 1, 0);
+        uv.push(v.x * uvScale, v.y * uvScale);
+      }
+      for (const [a, b, c] of faces) idx.push(a, c, b);
+      const topGeo = new THREE.BufferGeometry();
+      topGeo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+      topGeo.setAttribute('normal', new THREE.Float32BufferAttribute(norm, 3));
+      topGeo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+      topGeo.setIndex(idx);
+      topGeo.computeBoundingSphere();
+      const topMesh = new THREE.Mesh(topGeo, topMat);
+      topMesh.receiveShadow = true;
+      topMesh.castShadow = topCastShadow;
+      topMesh.renderOrder = topRenderOrder;
+      if (name) topMesh.name = name;
+      parent.add(topMesh);
+
+      if (thickness > 0.02 && sideMat) {
+        const sPos = [];
+        const sNorm = [];
+        const sUv = [];
+        const sIdx = [];
+        const n = flatPts.length / 2;
+        // Compute signed area to orient outward skirt normals
+        let area2 = 0;
+        for (let i = 0; i < n; i++) {
+          const j = (i + 1) % n;
+          area2 += flatPts[i * 2] * flatPts[j * 2 + 1] - flatPts[j * 2] * flatPts[i * 2 + 1];
+        }
+        const sign = area2 >= 0 ? 1 : -1;
+        for (let i = 0; i < n; i++) {
+          const x0 = flatPts[i * 2];
+          const z0 = flatPts[i * 2 + 1];
+          const x1 = flatPts[((i + 1) % n) * 2];
+          const z1 = flatPts[((i + 1) % n) * 2 + 1];
+          const dx = x1 - x0;
+          const dz = z1 - z0;
+          const segL = Math.hypot(dx, dz);
+          if (segL < 0.05) continue;
+          const nx = (dz / segL) * sign;
+          const nz = (-dx / segL) * sign;
+          const vB = sPos.length / 3;
+          sPos.push(x0, topY - thickness, z0, x1, topY - thickness, z1, x1, topY, z1, x0, topY, z0);
+          sNorm.push(nx, 0, nz, nx, 0, nz, nx, 0, nz, nx, 0, nz);
+          sUv.push(0, 0, segL * 0.3, 0, segL * 0.3, thickness * 0.3, 0, thickness * 0.3);
+          if (sign > 0) {
+            sIdx.push(vB, vB + 1, vB + 2, vB, vB + 2, vB + 3);
+          } else {
+            sIdx.push(vB, vB + 2, vB + 1, vB, vB + 3, vB + 2);
+          }
+        }
+        if (sIdx.length > 0) {
+          const sGeo = new THREE.BufferGeometry();
+          sGeo.setAttribute('position', new THREE.Float32BufferAttribute(sPos, 3));
+          sGeo.setAttribute('normal', new THREE.Float32BufferAttribute(sNorm, 3));
+          sGeo.setAttribute('uv', new THREE.Float32BufferAttribute(sUv, 2));
+          sGeo.setIndex(sIdx);
+          sGeo.computeBoundingSphere();
+          const sMesh = new THREE.Mesh(sGeo, sideMat);
+          sMesh.castShadow = sideCastShadow;
+          sMesh.receiveShadow = true;
+          sMesh.renderOrder = sideRenderOrder;
+          parent.add(sMesh);
+        }
+      }
+    }
+
+    // 1. PHOTOREALISTIC COLCHIS EMERALD/OLIVE WATER FOR COLD LAKE & CENTRAL PARK PONDS (`worldData.waterPolys`)
+    for (const wp of worldData.waterPolys || []) {
+      if (!wp.pts || wp.pts.length < 6) continue;
+      const waterY = (wp.renderWaterElevM ?? wp.waterElevM ?? baseElev) - baseElev;
+      const contour = flatToVec2(wp.pts);
+      const holeFlats = (wp.holes || []).filter((h) => h && h.length >= 6);
+      const holeContours = holeFlats.map(flatToVec2);
+      const faces = THREE.ShapeUtils.triangulateShape(contour, holeContours);
+      if (faces.length === 0) continue;
+
+      const rawVerts = [];
+      for (const v of contour) rawVerts.push([v.x, v.y]);
+      for (const hole of holeContours) {
+        for (const v of hole) rawVerts.push([v.x, v.y]);
+      }
+      const flippedTris = faces.map(([a, b, c]) => [a, c, b]);
+      const maxEdge = (wp.areaM2 || 0) > 2000 ? 6.5 : 3.2;
+      const { verts, tris } = subdivideTriangles2D(rawVerts, flippedTris, maxEdge, 6);
+
+      const pos = new Float32Array(verts.length * 3);
+      const norm = new Float32Array(verts.length * 3);
+      const uv = new Float32Array(verts.length * 2);
+      const shoreDistArr = new Float32Array(verts.length);
+      const depthArr = new Float32Array(verts.length);
+
+      for (let i = 0; i < verts.length; i++) {
+        const x = verts[i][0];
+        const z = verts[i][1];
+        pos[i * 3] = x;
+        pos[i * 3 + 1] = waterY;
+        pos[i * 3 + 2] = z;
+        norm[i * 3] = 0;
+        norm[i * 3 + 1] = 1;
+        norm[i * 3 + 2] = 0;
+        uv[i * 2] = x * 0.05;
+        uv[i * 2 + 1] = z * 0.05;
+
+        let minSq = distSqToFlatPolyEdges(x, z, wp.pts);
+        for (let h = 0; h < holeFlats.length; h++) {
+          const hSq = distSqToFlatPolyEdges(x, z, holeFlats[h]);
+          if (hSq < minSq) minSq = hSq;
+        }
+        shoreDistArr[i] = Math.sqrt(minSq);
+        depthArr[i] = Math.max(0, waterY - terrain.getHeight(x, z));
+      }
+
+      const idx = [];
+      for (const [a, b, c] of tris) idx.push(a, b, c);
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+      geo.setAttribute('normal', new THREE.BufferAttribute(norm, 3));
+      geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+      geo.setAttribute('aShoreDist', new THREE.BufferAttribute(shoreDistArr, 1));
+      geo.setAttribute('aWaterDepth', new THREE.BufferAttribute(depthArr, 1));
+      geo.setIndex(idx);
+      geo.computeBoundingSphere();
+
+      const wm = new THREE.Mesh(geo, lakeWaterMat);
+      wm.name = wp.id === 850858142 ? 'cold-lake-water' : `park-pond-water-${wp.id}`;
+      wm.receiveShadow = true;
+      wm.renderOrder = 3;
+      root.add(wm);
+    }
+
+    const coldLakeData = mf.coldLake;
+    const coldLakePoly = (worldData.waterPolys || []).find((w) => Number(w.id) === 850858142) || worldData.waterPolys?.[0];
+    if (coldLakeData && coldLakePoly && coldLakePoly.pts?.length >= 6) {
+      const lakeWaterY = (coldLakePoly.renderWaterElevM ?? coldLakePoly.waterElevM ?? 99.64) - baseElev;
+      const lakePts = [];
+      for (let i = 0; i < coldLakePoly.pts.length; i += 2) {
+        lakePts.push([coldLakePoly.pts[i], coldLakePoly.pts[i + 1]]);
+      }
+      const nLake = lakePts.length;
+
+      // Exact SW shore anchor for the cantilevered concrete viewing platform
+      const vp = coldLakeData.viewingPlatform || { x: 628.07, z: -133.3 };
+      const swP0 = lakePts[69] || [642.32, -125.9];
+      const swP1 = lakePts[70] || [619.86, -145.37];
+      const swDx = swP1[0] - swP0[0];
+      const swDz = swP1[1] - swP0[1];
+      const swLen = Math.hypot(swDx, swDz) || 1;
+      const swUx = swDx / swLen;
+      const swUz = swDz / swLen;
+      // Verified lakeward normal for Cold Lake CW-in-XZ boundary: (-swUz, swUx)
+      const swLakeNx = -swUz;
+      const swLakeNz = swUx;
+      const vpProj = (vp.x - swP0[0]) * swUx + (vp.z - swP0[1]) * swUz;
+      const vpShoreX = swP0[0] + swUx * vpProj;
+      const vpShoreZ = swP0[1] + swUz * vpProj;
+
+      // Pier anchor coordinates for clean retaining-bank openings
+      const brByOsmId = new Map();
+      for (const br of coldLakeData.bridges || []) {
+        const bid = Number(String(br.osmId || br.id || '').replace(/\D/g, ''));
+        if (bid) brByOsmId.set(bid, br);
+      }
+      const nwPier = brByOsmId.get(1172522383);
+      const restPier = brByOsmId.get(1172522384);
+      const nwPierHead = nwPier?.pts?.[0] || [599.93, -241.04];
+      const restPierHead = restPier?.pts?.[0] || [734.98, -278.88];
+
+      // 2. CONCRETE / STONE SLOPED RETAINING BANKS & PROMENADE CURB ALONG SW / WEST / NORTH PUBLIC SHORES
+      const publicShoreRuns = [
+        [68, 69, 70, 71, 0], // SW Lakeside Park shore
+        [6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24], // West & North public shore
+      ];
+      for (const runIdx of publicShoreRuns) {
+        const runPts = runIdx.filter((k) => k < nLake).map((k) => lakePts[k]);
+        const { dense } = densifyPolyline(runPts, 4.0);
+        let accum = 0;
+        for (let i = 0; i < dense.length - 1; i++) {
+          const [x0, z0] = dense[i];
+          const [x1, z1] = dense[i + 1];
+          const segL = Math.hypot(x1 - x0, z1 - z0);
+          if (segL < 0.25) continue;
+          const mx = (x0 + x1) * 0.5;
+          const mz = (z0 + z1) * 0.5;
+          // Leave clean architectural openings for viewing platform, NW pier, and Restaurant pier
+          if (Math.hypot(mx - vpShoreX, mz - vpShoreZ) < 8.1) continue;
+          if (Math.hypot(mx - nwPierHead[0], mz - nwPierHead[1]) < 3.6) continue;
+          if (Math.hypot(mx - restPierHead[0], mz - restPierHead[1]) < 2.6) continue;
+
+          const tx = (x1 - x0) / segL;
+          const tz = (z1 - z0) / segL;
+          const wnX = -tz;
+          const wnZ = tx;
+          const lnX = tz;
+          const lnZ = -tx;
+
+          const c0x = x0 + lnX * 0.28;
+          const c0z = z0 + lnZ * 0.28;
+          const c1x = x1 + lnX * 0.28;
+          const c1z = z1 + lnZ * 0.28;
+          const y0Top = Math.max(lakeWaterY + 0.44, terrain.getHeight(c0x, c0z) + 0.08);
+          const y1Top = Math.max(lakeWaterY + 0.44, terrain.getHeight(c1x, c1z) + 0.08);
+
+          const b0x = x0 + wnX * 1.65;
+          const b0z = z0 + wnZ * 1.65;
+          const b1x = x1 + wnX * 1.65;
+          const b1z = z1 + wnZ * 1.65;
+          const yBot = lakeWaterY - 0.95;
+
+          const bankN = [wnX * 0.78, 0.62, wnZ * 0.78];
+          const u0 = accum * 0.32;
+          const u1 = (accum + segL) * 0.32;
+          // Verified +Y and +lakeward winding
+          pushQuad(
+            buckets.basinWall,
+            [c0x, y0Top, c0z],
+            [b0x, yBot, b0z],
+            [b1x, yBot, b1z],
+            [c1x, y1Top, c1z],
+            bankN,
+            [u0, 1],
+            [u0, 0],
+            [u1, 0],
+            [u1, 1]
+          );
+
+          // Crisp 0.42m concrete promenade coping curb along top of bank
+          const k0x = x0 + lnX * 0.70;
+          const k0z = z0 + lnZ * 0.70;
+          const k1x = x1 + lnX * 0.70;
+          const k1z = z1 + lnZ * 0.70;
+          const ky0 = Math.max(y0Top, terrain.getHeight(k0x, k0z) + 0.10);
+          const ky1 = Math.max(y1Top, terrain.getHeight(k1x, k1z) + 0.10);
+          pushQuad(
+            buckets.curb,
+            [k0x, ky0, k0z],
+            [c0x, y0Top, c0z],
+            [c1x, y1Top, c1z],
+            [k1x, ky1, k1z],
+            [0, 1, 0],
+            [u0, 0.94],
+            [u0, 0.56],
+            [u1, 0.56],
+            [u1, 0.94]
+          );
+          accum += segL;
+        }
+      }
+
+      // 3. SW STONE-TILE LAKESIDE PROMENADE (Lakeside Park) & PARKING PLAZA
+      if (nLake > 71) {
+        const swPromPts = [lakePts[69], lakePts[70], lakePts[71]];
+        const { dense: swDense } = densifyPolyline(swPromPts, 5.0);
+        const promOuter = [];
+        const promInner = [];
+        for (let i = 0; i < swDense.length; i++) {
+          const [x, z] = swDense[i];
+          const prev = swDense[Math.max(0, i - 1)];
+          const next = swDense[Math.min(swDense.length - 1, i + 1)];
+          const ddx = next[0] - prev[0];
+          const ddz = next[1] - prev[1];
+          const dl = Math.hypot(ddx, ddz) || 1;
+          const lnX = ddz / dl;
+          const lnZ = -ddx / dl;
+          promOuter.push([x + lnX * 0.55, z + lnZ * 0.55]);
+          promInner.push([x + lnX * 4.45, z + lnZ * 4.45]);
+        }
+        const swPromFlat = pts2DToFlat([...promOuter, ...promInner.reverse()]);
+        registerForecourt(swPromFlat, lakesideCobbleMat, 0.21, 0.28, 4.5, 2);
+
+        // Stone link connecting SW promenade directly to Lakeside Park path way/964526329 & viewing platform
+        const promConnector = [
+          vpShoreX - swUx * 7.8 - swLakeNx * 3.5, vpShoreZ - swUz * 7.8 - swLakeNz * 3.5,
+          vpShoreX + swUx * 7.8 - swLakeNx * 3.5, vpShoreZ + swUz * 7.8 - swLakeNz * 3.5,
+          vpShoreX + swUx * 6.5 - swLakeNx * 11.2, vpShoreZ + swUz * 6.5 - swLakeNz * 11.2,
+          vpShoreX - swUx * 6.5 - swLakeNx * 11.2, vpShoreZ - swUz * 6.5 - swLakeNz * 11.2,
+        ];
+        registerForecourt(promConnector, lakesideCobbleMat, 0.20, 0.28, 4.5, 2);
+      }
+      if (coldLakeData.parkingPlaza?.pts?.length >= 6) {
+        registerForecourt(coldLakeData.parkingPlaza.pts, forecourtAsphaltMat, 0.195, 0.11, 4.5, 2);
+      }
+
+      // 4. CANTILEVERED RECTANGULAR CONCRETE VIEWING / OUTFLOW PLATFORM (42.32970, 42.60722)
+      //    With crisp light-grey tubular steel picket railing around its 3 water-facing sides!
+      {
+        const platHalfW = 8.0; // 16.0m wide along SW shore
+        const platInland = -3.8; // joins stone promenade seamlessly
+        const platCantilever = 4.6; // projects 4.6m out over Cold Lake
+        const platY = Math.max(lakeWaterY + 0.84, terrain.getHeight(vp.x, vp.z) + 0.26);
+        const cornerPt = (u, n) => [
+          vpShoreX + swUx * u + swLakeNx * n,
+          vpShoreZ + swUz * u + swLakeNz * n,
+        ];
+        const cBackL = cornerPt(-platHalfW, platInland);
+        const cBackR = cornerPt(platHalfW, platInland);
+        const cFrontR = cornerPt(platHalfW, platCantilever);
+        const cFrontL = cornerPt(-platHalfW, platCantilever);
+        const platFlat = [cBackL[0], cBackL[1], cBackR[0], cBackR[1], cFrontR[0], cFrontR[1], cFrontL[0], cFrontL[1]];
+        pavedForecourtPolys.push(platFlat);
+
+        // Concrete slab + crisp stone-tile top deck + concrete fascia
+        addLevelPolygonDeck(
+          coldLakeGroup,
+          platFlat,
+          platY,
+          0.42,
+          lakesideCobbleMat,
+          curbMat,
+          0.30,
+          'coldlake-viewing-platform',
+          { topRenderOrder: 2, topCastShadow: false, sideRenderOrder: 7, sideCastShadow: false }
+        );
+
+        // Recessed concrete outflow weir walls & under-deck cantilever piers anchored deep into lakebed
+        const pierBotY = lakeWaterY - 2.1;
+        for (const uPos of [-6.8, -2.3, 2.3, 6.8]) {
+          const pp = cornerPt(uPos, platCantilever - 1.15);
+          const pierH = platY - 0.36 - pierBotY;
+          const pier = new THREE.Mesh(new THREE.BoxGeometry(0.68, pierH, 1.85), basinStoneMat);
+          pier.position.set(pp[0], pierBotY + pierH * 0.5, pp[1]);
+          pier.rotation.y = Math.atan2(swLakeNx, swLakeNz);
+          pier.castShadow = true;
+          pier.receiveShadow = true;
+          pier.renderOrder = 2;
+          coldLakeGroup.add(pier);
+        }
+        // Subtle concrete rear retaining sill tying platform back to shore embankment
+        const sillL = cornerPt(-platHalfW + 0.2, 0.6);
+        const sillR = cornerPt(platHalfW - 0.2, 0.6);
+        addBeam3D(
+          coldLakeGroup,
+          [sillL[0], lakeWaterY - 0.45, sillL[1]],
+          [sillR[0], lakeWaterY - 0.45, sillR[1]],
+          0.55,
+          platY - (lakeWaterY - 1.3),
+          basinStoneMat,
+          2,
+          true
+        );
+
+        // Crisp light-grey tubular steel picket railing around all 3 water-facing sides
+        const railStartL = cornerPt(-platHalfW + 0.14, 0.2);
+        const railFrontL = cornerPt(-platHalfW + 0.14, platCantilever - 0.14);
+        const railFrontR = cornerPt(platHalfW - 0.14, platCantilever - 0.14);
+        const railStartR = cornerPt(platHalfW - 0.14, 0.2);
+        const railRuns = [
+          [railStartL, railFrontL],
+          [railFrontL, railFrontR],
+          [railFrontR, railStartR],
+        ];
+        const railH = 1.06;
+        for (const [ra, rb] of railRuns) {
+          const rLen = Math.hypot(rb[0] - ra[0], rb[1] - ra[1]);
+          // Top handrail & lower rail
+          addBeam3D(coldLakeGroup, [ra[0], platY + railH, ra[1]], [rb[0], platY + railH, rb[1]], 0.06, 0.05, lakeSteelRailMat, 5, true);
+          addBeam3D(coldLakeGroup, [ra[0], platY + 0.12, ra[1]], [rb[0], platY + 0.12, rb[1]], 0.045, 0.04, lakeSteelRailMat, 5, true);
+          // Main bay posts every ~2.0m
+          const nPosts = Math.max(2, Math.round(rLen / 2.0));
+          for (let p = 0; p <= nPosts; p++) {
+            const t = p / nPosts;
+            const px = ra[0] + (rb[0] - ra[0]) * t;
+            const pz = ra[1] + (rb[1] - ra[1]) * t;
+            addBeam3D(coldLakeGroup, [px, platY, pz], [px, platY + railH + 0.02, pz], 0.055, 0.055, lakeSteelRailMat, 5, true);
+          }
+          // Crisp vertical steel pickets every 0.22m
+          const nPickets = Math.max(2, Math.floor(rLen / 0.22));
+          for (let k = 1; k < nPickets; k++) {
+            const t = k / nPickets;
+            const px = ra[0] + (rb[0] - ra[0]) * t;
+            const pz = ra[1] + (rb[1] - ra[1]) * t;
+            addBeam3D(coldLakeGroup, [px, platY + 0.12, pz], [px, platY + railH, pz], 0.024, 0.024, lakeSteelRailMat, 5, true);
+          }
+        }
+      }
+
+      // 5. NW CONCRETE TERRACE PAD & WOODEN PIER (`way/1172522383` + `way/1172522385`)
+      //    Decked with woodPierPlanks & lined with signature teal-and-white vertical slat railings!
+      if (nwPier && nwPier.pts && nwPier.pts.length >= 2) {
+        const s0 = nwPier.pts[0];
+        const s1 = nwPier.pts[nwPier.pts.length - 1];
+        const pdx = s1[0] - s0[0];
+        const pdz = s1[1] - s0[1];
+        const pLen = Math.hypot(pdx, pdz) || 17.1;
+        const fx = pdx / pLen;
+        const fz = pdz / pLen;
+        const rx = -fz;
+        const rz = fx;
+        const pierY = Math.max(lakeWaterY + 0.80, terrain.getHeight(s0[0], s0[1]) + 0.34);
+
+        const nwPt = (along, across) => [
+          s0[0] + fx * along + rx * across,
+          s0[1] + fz * along + rz * across,
+        ];
+
+        // NW Pier Paved Upper Terrace (joining uphill lakeside road way/1172522387 at 596.3, -247.9),
+        // 12 Solid Concrete Hillside Steps + Cheek Walls + Handrails, and Lower Concrete Pier-Head Landing Pad!
+        const upperRoadPt = nwPt(-7.7, 0);
+        const topTerraceY = Math.max(pierY + 2.2, terrain.getHeight(upperRoadPt[0], upperRoadPt[1]) + 0.24);
+
+        // 1) Upper cobblestone/concrete arrival terrace draped flush to the lakeside road (along = -10.5..-6.4m)
+        const upperPadFlat = pts2DToFlat([
+          nwPt(-10.5, -3.6),
+          nwPt(-10.5, 3.6),
+          nwPt(-6.4, 3.6),
+          nwPt(-6.4, -3.6),
+        ]);
+        registerForecourt(upperPadFlat, lakesideCobbleMat, 0.24, 0.42, 2.4, 2);
+
+        // 2) Lower concrete pier-head landing pad right at the wooden pier entry (along = -1.6..+0.4m)
+        const lowerBackPt = nwPt(-1.5, 0);
+        const lowerPadY = Math.max(pierY + 0.02, terrain.getHeight(lowerBackPt[0], lowerBackPt[1]) + 0.14);
+        const lowerPadFlat = pts2DToFlat([
+          nwPt(-1.6, -2.35),
+          nwPt(-1.6, 2.35),
+          nwPt(0.45, 2.35),
+          nwPt(0.45, -2.35),
+        ]);
+        pavedForecourtPolys.push(lowerPadFlat);
+        addLevelPolygonDeck(
+          coldLakeGroup,
+          lowerPadFlat,
+          lowerPadY,
+          1.55,
+          lakesideCobbleMat,
+          curbMat,
+          0.42,
+          'coldlake-nw-terrace-pad',
+          { topRenderOrder: 2, topCastShadow: false, sideRenderOrder: 7, sideCastShadow: false }
+        );
+
+        // 3) 12 solid precast concrete steps descending along way/1172522385 from upper road terrace -> pier head
+        const stairStartAlong = -6.7;
+        const stairEndAlong = -1.4;
+        const stairSteps = 12;
+        const stairSpan = stairEndAlong - stairStartAlong;
+        const stepDepth = stairSpan / stairSteps + 0.14;
+        const stairW = 3.4;
+        const stairYaw = Math.atan2(fx, fz);
+        for (let stIdx = 0; stIdx < stairSteps; stIdx++) {
+          const t = (stIdx + 0.5) / stairSteps;
+          const sAlong = stairStartAlong + t * stairSpan;
+          const [sx, sz] = nwPt(sAlong, 0);
+          const linY = THREE.MathUtils.lerp(topTerraceY, pierY + 0.04, t);
+          const stepTopY = Math.max(linY, terrain.getHeight(sx, sz) + 0.18);
+          const stepH = 1.25;
+          const stepMesh = new THREE.Mesh(new THREE.BoxGeometry(stairW, stepH, stepDepth), basinStoneMat);
+          stepMesh.position.set(sx, stepTopY - stepH * 0.5, sz);
+          stepMesh.rotation.y = stairYaw;
+          stepMesh.castShadow = true;
+          stepMesh.receiveShadow = true;
+          stepMesh.renderOrder = 2;
+          coldLakeGroup.add(stepMesh);
+        }
+
+        // 4) Flanking stepped concrete cheek walls & crisp white handrails tying straight into the pier railings
+        const [topL_x, topL_z] = nwPt(stairStartAlong - 0.25, -stairW * 0.5 - 0.18);
+        const [botL_x, botL_z] = nwPt(stairEndAlong + 0.25, -stairW * 0.5 - 0.18);
+        const [topR_x, topR_z] = nwPt(stairStartAlong - 0.25, stairW * 0.5 + 0.18);
+        const [botR_x, botR_z] = nwPt(stairEndAlong + 0.25, stairW * 0.5 + 0.18);
+        for (const [ax, az, bx, bz] of [
+          [topL_x, topL_z, botL_x, botL_z],
+          [topR_x, topR_z, botR_x, botR_z],
+        ]) {
+          // Sloped concrete stair cheek curb wall anchored deep into bank
+          addBeam3D(
+            coldLakeGroup,
+            [ax, topTerraceY - 0.42, az],
+            [bx, pierY - 0.42, bz],
+            0.36,
+            1.28,
+            basinStoneMat,
+            2,
+            true
+          );
+          // Crisp white stair handrail + end/mid stanchions matching NW pier
+          addBeam3D(
+            coldLakeGroup,
+            [ax, topTerraceY + 1.04, az],
+            [bx, pierY + 1.04, bz],
+            0.075,
+            0.055,
+            pierWhiteMat,
+            5,
+            true
+          );
+          for (const tP of [0, 0.5, 1]) {
+            const px = ax + (bx - ax) * tP;
+            const pz = az + (bz - az) * tP;
+            const py = THREE.MathUtils.lerp(topTerraceY, pierY, tP);
+            addBeam3D(coldLakeGroup, [px, py + 0.16, pz], [px, py + 1.06, pz], 0.08, 0.08, pierWhiteMat, 5, true);
+          }
+        }
+
+        // Wooden pier walkway stem (0..13.2m, width 3.2m) + widened viewing head (13.2..17.6m, width 5.6m)
+        const stemW = 1.65;
+        const headW = 2.85;
+        const splitL = Math.max(6.0, pLen - 4.2);
+        const tipL = pLen + 0.5;
+        const pierOutline = [
+          nwPt(0.0, -stemW),
+          nwPt(splitL, -stemW),
+          nwPt(splitL, -headW),
+          nwPt(tipL, -headW),
+          nwPt(tipL, headW),
+          nwPt(splitL, headW),
+          nwPt(splitL, stemW),
+          nwPt(0.0, stemW),
+        ];
+        addLevelPolygonDeck(
+          coldLakeGroup,
+          pts2DToFlat(pierOutline),
+          pierY,
+          0.22,
+          woodPierMat,
+          pierDarkMetalMat,
+          0.42,
+          'coldlake-nw-wooden-pier',
+          { topRenderOrder: 4, topCastShadow: true, sideRenderOrder: 5, sideCastShadow: true }
+        );
+
+        // Timber/steel pilings driven deep into lakebed
+        const pilingBotY = lakeWaterY - 2.4;
+        for (let along = 2.6; along <= tipL - 0.6; along += 3.5) {
+          const hw = along >= splitL - 0.2 ? headW - 0.35 : stemW - 0.28;
+          for (const side of [-1, 1]) {
+            const [px, pz] = nwPt(along, hw * side);
+            addPostCyl(coldLakeGroup, px, pz, pilingBotY, pierY - 0.16, 0.13, pierDarkMetalMat, 6, true, 5);
+          }
+        }
+
+        // Teal-and-white vertical slat railings around walkway & viewing head (open at shore entry!)
+        const nwRailLoops = [
+          [nwPt(0.2, -stemW + 0.12), nwPt(splitL - 0.1, -stemW + 0.12)],
+          [nwPt(splitL - 0.1, -stemW + 0.12), nwPt(splitL - 0.1, -headW + 0.12)],
+          [nwPt(splitL - 0.1, -headW + 0.12), nwPt(tipL - 0.12, -headW + 0.12)],
+          [nwPt(tipL - 0.12, -headW + 0.12), nwPt(tipL - 0.12, headW - 0.12)],
+          [nwPt(tipL - 0.12, headW - 0.12), nwPt(splitL - 0.1, headW - 0.12)],
+          [nwPt(splitL - 0.1, headW - 0.12), nwPt(splitL - 0.1, stemW - 0.12)],
+          [nwPt(splitL - 0.1, stemW - 0.12), nwPt(0.2, stemW - 0.12)],
+        ];
+        const slatRailH = 1.04;
+        let slatCounter = 0;
+        for (const [ra, rb] of nwRailLoops) {
+          const rLen = Math.hypot(rb[0] - ra[0], rb[1] - ra[1]);
+          // Crisp white horizontal top & bottom rails
+          addBeam3D(coldLakeGroup, [ra[0], pierY + slatRailH, ra[1]], [rb[0], pierY + slatRailH, rb[1]], 0.08, 0.06, pierWhiteMat, 5, true);
+          addBeam3D(coldLakeGroup, [ra[0], pierY + 0.12, ra[1]], [rb[0], pierY + 0.12, rb[1]], 0.06, 0.05, pierWhiteMat, 5, true);
+          // White main posts every ~2.0m
+          const nPosts = Math.max(1, Math.round(rLen / 2.0));
+          for (let p = 0; p <= nPosts; p++) {
+            const t = p / nPosts;
+            const px = ra[0] + (rb[0] - ra[0]) * t;
+            const pz = ra[1] + (rb[1] - ra[1]) * t;
+            addBeam3D(coldLakeGroup, [px, pierY, pz], [px, pierY + slatRailH + 0.04, pz], 0.085, 0.085, pierWhiteMat, 5, true);
+          }
+          // Alternating Colchis teal & white vertical slats every 0.25m
+          const nSlats = Math.max(2, Math.floor(rLen / 0.25));
+          for (let k = 1; k < nSlats; k++) {
+            const t = k / nSlats;
+            const px = ra[0] + (rb[0] - ra[0]) * t;
+            const pz = ra[1] + (rb[1] - ra[1]) * t;
+            const slatMat = slatCounter++ % 3 === 1 ? pierWhiteMat : pierTealMat;
+            addBeam3D(coldLakeGroup, [px, pierY + 0.12, pz], [px, pierY + slatRailH - 0.02, pz], 0.065, 0.032, slatMat, 5, true);
+          }
+        }
+      }
+
+      // 6. RESTAURANT LAKESIDE COBBLESTONE TERRACE & OVER-WATER WOODEN WALKWAY PIER + TRIANGULAR DINING DECK
+      //    Decked with woodPierPlanks & lined with clear glass balustrade panels + dark posts!
+      {
+        // Cobblestone terrace fronting Restaurant Lake Side (way/652975812)
+        const restCobbleApron = makeFrontApronPoly('lakeside_restaurant', 8.4, 5.5, 6.8, 2.2);
+        if (restCobbleApron) {
+          registerForecourt(restCobbleApron, lakesideCobbleMat, 0.21, 0.30, 4.0, 2);
+        }
+
+        if (restPier && restPier.pts && restPier.pts.length >= 6) {
+          const deckY = lakeWaterY + 0.68; // ~2.32m flat over-water dining platform
+          // Approach boardwalk descending cleanly from cobblestone terrace (734.4, -285.1) -> shore (734.98, -278.88) -> V0 (735.53, -271.65)
+          const walkTop = [734.4, terrain.getHeight(734.4, -285.1) + 0.24, -285.1];
+          const walkShore = [restPier.pts[0][0], Math.max(deckY + 0.14, terrain.getHeight(restPier.pts[0][0], restPier.pts[0][1]) + 0.34), restPier.pts[0][1]];
+          const v0Pt = restPier.pts[1]; // [735.53, -271.65]
+          const v1Pt = restPier.pts[3]; // [736.62, -256.99]
+          const v2Pt = restPier.pts[5]; // [724.96, -262.56]
+          const walkEnd = [v0Pt[0], deckY, v0Pt[1]];
+
+          const walkW = 2.85;
+          const walkHalfW = walkW * 0.5;
+          const walkSegs = [
+            [walkTop, walkShore],
+            [walkShore, walkEnd],
+          ];
+          for (const [wa, wb] of walkSegs) {
+            // Sloped wooden boardwalk plank deck
+            addBeam3D(coldLakeGroup, [wa[0], wa[1] - 0.11, wa[2]], [wb[0], wb[1] - 0.11, wb[2]], walkW, 0.22, woodPierMat, 4, true, 'lakeside-pier-walkway');
+            const wdx = wb[0] - wa[0];
+            const wdz = wb[2] - wa[2];
+            const wLen = Math.hypot(wdx, wdz) || 1;
+            const wrx = -wdz / wLen;
+            const wrz = wdx / wLen;
+
+            // Dark steel support pilings & clear glass balustrades along BOTH sides of the walkway
+            for (const side of [-1, 1]) {
+              const off = (walkHalfW - 0.08) * side;
+              const ra = [wa[0] + wrx * off, wa[1], wa[2] + wrz * off];
+              const rb = [wb[0] + wrx * off, wb[1], wb[2] + wrz * off];
+
+              // Dark metal top cap rail & bottom glass channel
+              addBeam3D(coldLakeGroup, [ra[0], ra[1] + 1.05, ra[2]], [rb[0], rb[1] + 1.05, rb[2]], 0.055, 0.045, pierDarkMetalMat, 5, true);
+              addBeam3D(coldLakeGroup, [ra[0], ra[1] + 0.08, ra[2]], [rb[0], rb[1] + 0.08, rb[2]], 0.045, 0.04, pierDarkMetalMat, 5, true);
+
+              const nBays = Math.max(2, Math.round(wLen / 1.85));
+              for (let b = 0; b <= nBays; b++) {
+                const t = b / nBays;
+                const px = ra[0] + (rb[0] - ra[0]) * t;
+                const py = ra[1] + (rb[1] - ra[1]) * t;
+                const pz = ra[2] + (rb[2] - ra[2]) * t;
+                addBeam3D(coldLakeGroup, [px, py, pz], [px, py + 1.06, pz], 0.065, 0.065, pierDarkMetalMat, 5, true);
+                if (b % 2 === 0) {
+                  addPostCyl(coldLakeGroup, px, pz, lakeWaterY - 2.3, py - 0.16, 0.10, pierDarkMetalMat, 6, true, 5);
+                }
+                if (b < nBays) {
+                  const tN = (b + 1) / nBays;
+                  const nx = ra[0] + (rb[0] - ra[0]) * tN;
+                  const ny = ra[1] + (rb[1] - ra[1]) * tN;
+                  const nz = ra[2] + (rb[2] - ra[2]) * tN;
+                  // Clear architectural glass balustrade panel between dark posts
+                  addBeam3D(
+                    coldLakeGroup,
+                    [px, py + 0.56, pz],
+                    [nx, ny + 0.56, nz],
+                    0.022,
+                    0.92,
+                    pierGlassMat,
+                    6,
+                    false
+                  );
+                }
+              }
+            }
+          }
+
+          // Triangular Over-Water Dining Deck Platform (`V0 -> V1 -> V2`, slightly expanded +0.55m for crisp entry landing)
+          const tCx = (v0Pt[0] + v1Pt[0] + v2Pt[0]) / 3;
+          const tCz = (v0Pt[1] + v1Pt[1] + v2Pt[1]) / 3;
+          const expandTri = (p, amt) => {
+            const ddx = p[0] - tCx;
+            const ddz = p[1] - tCz;
+            const l = Math.hypot(ddx, ddz) || 1;
+            return [p[0] + (ddx / l) * amt, p[1] + (ddz / l) * amt];
+          };
+          const tv0 = expandTri(v0Pt, 0.55);
+          const tv1 = expandTri(v1Pt, 0.55);
+          const tv2 = expandTri(v2Pt, 0.55);
+          const triFlat = [tv0[0], tv0[1], tv1[0], tv1[1], tv2[0], tv2[1]];
+          addLevelPolygonDeck(
+            coldLakeGroup,
+            triFlat,
+            deckY,
+            0.36,
+            woodPierMat,
+            pierDarkMetalMat,
+            0.42,
+            'lakeside-triangular-dining-deck',
+            { topRenderOrder: 4, topCastShadow: true, sideRenderOrder: 5, sideCastShadow: true }
+          );
+
+          // Recessed concrete/timber underwater pontoon skirt supporting the over-water dining deck
+          const sub0 = expandTri(v0Pt, -0.15);
+          const sub1 = expandTri(v1Pt, -0.15);
+          const sub2 = expandTri(v2Pt, -0.15);
+          addLevelPolygonDeck(
+            coldLakeGroup,
+            [sub0[0], sub0[1], sub1[0], sub1[1], sub2[0], sub2[1]],
+            deckY - 0.34,
+            deckY - (lakeWaterY - 2.1),
+            pierDarkMetalMat,
+            basinStoneMat,
+            0.25,
+            '',
+            { topRenderOrder: 5, topCastShadow: true, sideRenderOrder: 2, sideCastShadow: true }
+          );
+
+          // Clear glass balustrade panels & dark charcoal posts around the triangular dining deck perimeter
+          // (leaving clean 2.9m entrance opening at tv0 where the boardwalk pier enters!)
+          const insetTri = (p, amt) => {
+            const ddx = tCx - p[0];
+            const ddz = tCz - p[1];
+            const l = Math.hypot(ddx, ddz) || 1;
+            return [p[0] + (ddx / l) * amt, p[1] + (ddz / l) * amt];
+          };
+          const g0 = insetTri(tv0, 0.16);
+          const g1 = insetTri(tv1, 0.16);
+          const g2 = insetTri(tv2, 0.16);
+
+          const trimEnd = (a, b, cutDist) => {
+            const l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
+            const t = Math.min(0.45, cutDist / l);
+            return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
+          };
+          const deckGlassRuns = [
+            [trimEnd(g0, g1, 1.85), g1], // East water edge (open near g0 entry)
+            [g1, g2], // Full South lakefront edge
+            [g2, trimEnd(g0, g2, 1.85)], // West water edge (open near g0 entry)
+          ];
+          for (const [ga, gb] of deckGlassRuns) {
+            const eLen = Math.hypot(gb[0] - ga[0], gb[1] - ga[1]);
+            addBeam3D(coldLakeGroup, [ga[0], deckY + 1.05, ga[1]], [gb[0], deckY + 1.05, gb[1]], 0.055, 0.045, pierDarkMetalMat, 5, true);
+            addBeam3D(coldLakeGroup, [ga[0], deckY + 0.08, ga[1]], [gb[0], deckY + 0.08, gb[1]], 0.045, 0.04, pierDarkMetalMat, 5, true);
+            const nBays = Math.max(2, Math.round(eLen / 1.9));
+            for (let b = 0; b <= nBays; b++) {
+              const t = b / nBays;
+              const px = ga[0] + (gb[0] - ga[0]) * t;
+              const pz = ga[1] + (gb[1] - ga[1]) * t;
+              addBeam3D(coldLakeGroup, [px, deckY, pz], [px, deckY + 1.06, pz], 0.065, 0.065, pierDarkMetalMat, 5, true);
+              if (b < nBays) {
+                const tN = (b + 1) / nBays;
+                const nx = ga[0] + (gb[0] - ga[0]) * tN;
+                const nz = ga[1] + (gb[1] - ga[1]) * tN;
+                addBeam3D(coldLakeGroup, [px, deckY + 0.56, pz], [nx, deckY + 0.56, nz], 0.022, 0.92, pierGlassMat, 6, false);
+              }
+            }
+          }
+        }
+      }
+
+      // 7. ARCHED CONCRETE & 4-RAIL SILVER TUBULAR-STEEL EASTERN CHANNEL PEDESTRIAN FOOTBRIDGES
+      //    (`way/964526325` spanning main-lake-to-east-bay channel & `way/1172522386` far-east cove)
+      function buildArchedSilverFootbridge(brObj, deckWidth = 2.75, archRise = 0.78, spanWaterDirectly = true) {
+        if (!brObj || !brObj.pts || brObj.pts.length < 2) return;
+        const pts2D = brObj.pts.map((p) => [p[0], p[1]]);
+        const { dense, totalLen } = densifyPolyline(pts2D, 1.5);
+        if (dense.length < 2 || totalLen < 1.5) return;
+
+        const yStart = Math.max(lakeWaterY + 1.05, terrain.getHeight(dense[0][0], dense[0][1]) + 0.16);
+        const yEnd = Math.max(lakeWaterY + 1.05, terrain.getHeight(dense[dense.length - 1][0], dense[dense.length - 1][1]) + 0.16);
+
+        const samples = [];
+        let acc = 0;
+        for (let i = 0; i < dense.length; i++) {
+          const [x, z] = dense[i];
+          if (i > 0) acc += Math.hypot(x - dense[i - 1][0], z - dense[i - 1][1]);
+          const t = totalLen > 0 ? acc / totalLen : 0;
+          const arch = Math.sin(t * Math.PI) * archRise;
+          let y;
+          if (spanWaterDirectly) {
+            y = THREE.MathUtils.lerp(yStart, yEnd, t) + arch;
+          } else {
+            const gY = terrain.getHeight(x, z);
+            const linY = THREE.MathUtils.lerp(yStart, yEnd, t);
+            y = Math.max(gY + 0.24, Math.max(lakeWaterY + 1.10, linY)) + arch;
+          }
+
+          let tx = 0, tz = 0;
+          if (i > 0) {
+            const dx = x - dense[i - 1][0], dz = z - dense[i - 1][1], l = Math.hypot(dx, dz) || 1;
+            tx += dx / l; tz += dz / l;
+          }
+          if (i < dense.length - 1) {
+            const dx = dense[i + 1][0] - x, dz = dense[i + 1][1] - z, l = Math.hypot(dx, dz) || 1;
+            tx += dx / l; tz += dz / l;
+          }
+          const tl = Math.hypot(tx, tz) || 1;
+          tx /= tl; tz /= tl;
+          samples.push({ x, y, z, t, acc, nx: -tz, nz: tx });
+        }
+
+        const halfW = deckWidth * 0.5;
+        const railOff = halfW - 0.12;
+        const railHeights = [0.26, 0.52, 0.78, 1.05];
+
+        // Emit cambered concrete deck, edge curbs, arch girder soffit & 4-rail silver tubular railings
+        for (let i = 0; i < samples.length - 1; i++) {
+          const s0 = samples[i];
+          const s1 = samples[i + 1];
+          const segL = Math.hypot(s1.x - s0.x, s1.z - s0.z);
+          if (segL < 0.08) continue;
+
+          const u0 = s0.acc * 0.35;
+          const u1 = s1.acc * 0.35;
+          // Top concrete walking deck (+Y upward winding verified)
+          const l0 = [s0.x + s0.nx * halfW, s0.y, s0.z + s0.nz * halfW];
+          const r0 = [s0.x - s0.nx * halfW, s0.y, s0.z - s0.nz * halfW];
+          const l1 = [s1.x + s1.nx * halfW, s1.y, s1.z + s1.nz * halfW];
+          const r1 = [s1.x - s1.nx * halfW, s1.y, s1.z - s1.nz * halfW];
+          pushQuad(buckets.sidewalk, l0, l1, r1, r0, [0, 1, 0], [0, u0], [0, u1], [1, u1], [1, u0]);
+
+          // Curved structural arch concrete side girders (thickening gracefully toward abutments!)
+          const thick0 = 0.32 + Math.pow(Math.abs(s0.t - 0.5) * 2.0, 2) * 0.32;
+          const thick1 = 0.32 + Math.pow(Math.abs(s1.t - 0.5) * 2.0, 2) * 0.32;
+          const lb0 = [l0[0], s0.y - thick0, l0[2]];
+          const lb1 = [l1[0], s1.y - thick1, l1[2]];
+          const rb0 = [r0[0], s0.y - thick0, r0[2]];
+          const rb1 = [r1[0], s1.y - thick1, r1[2]];
+          pushQuad(buckets.curb, lb0, l0, l1, lb1, [s0.nx, 0, s0.nz], [u0, 0], [u0, 1], [u1, 1], [u1, 0]);
+          pushQuad(buckets.curb, r0, rb0, rb1, r1, [-s0.nx, 0, -s0.nz], [u0, 1], [u0, 0], [u1, 0], [u1, 1]);
+          // Arch underside soffit
+          pushQuad(buckets.curb, lb0, lb1, rb1, rb0, [0, -1, 0], [0, u0], [0, u1], [1, u1], [1, u0]);
+
+          // Low 0.14m concrete edge curbs + 4 continuous cambered silver tubular-steel horizontal rails on both sides!
+          for (const side of [-1, 1]) {
+            const pA = [s0.x + s0.nx * railOff * side, s0.y, s0.z + s0.nz * railOff * side];
+            const pB = [s1.x + s1.nx * railOff * side, s1.y, s1.z + s1.nz * railOff * side];
+            addBeam3D(coldLakeGroup, [pA[0], pA[1] + 0.06, pA[2]], [pB[0], pB[1] + 0.06, pB[2]], 0.18, 0.14, curbMat, 7, false);
+
+            for (let rIdx = 0; rIdx < railHeights.length; rIdx++) {
+              const rh = railHeights[rIdx];
+              const d = rIdx === railHeights.length - 1 ? 0.056 : 0.036;
+              addBeam3D(coldLakeGroup, [pA[0], pA[1] + rh, pA[2]], [pB[0], pB[1] + rh, pB[2]], d, d, silverBridgeRailMat, 5, true);
+            }
+          }
+        }
+
+        // Vertical silver tubular-steel stanchions along both sides every ~1.8m + concrete end abutments
+        let lastPostAcc = -10;
+        for (let i = 0; i < samples.length; i++) {
+          const s = samples[i];
+          if (i === 0 || i === samples.length - 1 || s.acc - lastPostAcc >= 1.75) {
+            lastPostAcc = s.acc;
+            for (const side of [-1, 1]) {
+              const px = s.x + s.nx * railOff * side;
+              const pz = s.z + s.nz * railOff * side;
+              addPostCyl(coldLakeGroup, px, pz, s.y + 0.06, s.y + 1.07, 0.028, silverBridgeRailMat, 6, true, 5);
+            }
+          }
+        }
+        // Solid concrete abutments at both ends anchored 2.2m down into shorelines
+        for (const endS of [samples[0], samples[samples.length - 1]]) {
+          const abutH = 2.4;
+          const abut = new THREE.Mesh(new THREE.BoxGeometry(deckWidth + 0.5, abutH, 1.35), basinStoneMat);
+          abut.position.set(endS.x, endS.y - abutH * 0.5 - 0.15, endS.z);
+          abut.rotation.y = Math.atan2(endS.nz, -endS.nx);
+          abut.castShadow = true;
+          abut.receiveShadow = true;
+          abut.renderOrder = 2;
+          coldLakeGroup.add(abut);
+        }
+      }
+
+      buildArchedSilverFootbridge(brByOsmId.get(964526325), 2.8, 0.78, true);
+      buildArchedSilverFootbridge(brByOsmId.get(1172522386), 2.5, 0.45, false);
+
+      // 8. NE LAKESIDE SWIMMING POOLS (`way/1172522388` & `way/1172522389`)
+      //    Recessed hillside terrace pool decks (<= 1.4m downhill wall, synced w/ terrain terrace cut & bamboo fence!)
+      //    filled with bright sparkling turquoise pool water!
+      for (const pool of coldLakeData.pools || []) {
+        if (!pool.pts || pool.pts.length < 6) continue;
+        const nP = pool.pts.length / 2;
+        let cxP = 0, czP = 0, minH = Infinity, maxH = -Infinity;
+        for (let i = 0; i < nP; i++) {
+          const x = pool.pts[i * 2], z = pool.pts[i * 2 + 1];
+          cxP += x; czP += z;
+          const h = terrain.getHeight(x, z);
+          if (h < minH) minH = h;
+          if (h > maxH) maxH = h;
+        }
+        cxP /= nP; czP /= nP;
+        // Recessed hillside terrace elevation (synced to terrain terrace excavation & landmark bamboo fence)
+        const baseDeckY = Math.min(maxH, minH + 1.35);
+        const deckY = baseDeckY + 0.32;
+        const waterY = deckY - 0.14;
+        const floorY = deckY - 1.12;
+
+        // Compact 1.95m tiled sunbathing deck (sits cleanly inside bamboo privacy fence & off footpath 1172522387!)
+        const deckOuterFlat = [];
+        const copingOuterFlat = [];
+        for (let i = 0; i < nP; i++) {
+          const x = pool.pts[i * 2], z = pool.pts[i * 2 + 1];
+          const dx = x - cxP, dz = z - czP;
+          const l = Math.hypot(dx, dz) || 1;
+          deckOuterFlat.push(x + (dx / l) * 1.95, z + (dz / l) * 1.95);
+          copingOuterFlat.push(x + (dx / l) * 0.34, z + (dz / l) * 0.34);
+        }
+        pavedForecourtPolys.push(deckOuterFlat);
+
+        // Outer pool sunbathing deck with pool cut cleanly as inner hole
+        const outerC = flatToVec2(deckOuterFlat);
+        const innerC = flatToVec2(pool.pts);
+        const deckFaces = THREE.ShapeUtils.triangulateShape(outerC, [innerC]);
+        if (deckFaces.length > 0) {
+          const vertsAll = [...outerC, ...innerC];
+          const dPos = [], dNorm = [], dUv = [], dIdx = [];
+          for (const v of vertsAll) {
+            dPos.push(v.x, deckY, v.y);
+            dNorm.push(0, 1, 0);
+            dUv.push(v.x * 0.35, v.y * 0.35);
+          }
+          for (const [a, b, c] of deckFaces) dIdx.push(a, c, b);
+          const dGeo = new THREE.BufferGeometry();
+          dGeo.setAttribute('position', new THREE.Float32BufferAttribute(dPos, 3));
+          dGeo.setAttribute('normal', new THREE.Float32BufferAttribute(dNorm, 3));
+          dGeo.setAttribute('uv', new THREE.Float32BufferAttribute(dUv, 2));
+          dGeo.setIndex(dIdx);
+          dGeo.computeBoundingSphere();
+          const dMesh = new THREE.Mesh(dGeo, poolDeckMat);
+          dMesh.receiveShadow = true;
+          dMesh.castShadow = true;
+          dMesh.renderOrder = 3;
+          coldLakeGroup.add(dMesh);
+        }
+
+        // Modest hillside stone terrace skirt wall (~1.35m downhill, zero towering 5.5m silo!)
+        pushRingWall(buckets.basinWall, deckOuterFlat, minH - 0.9, deckY);
+
+        // Crisp raised pale-stone coping bezel around pool rim
+        const copC = flatToVec2(copingOuterFlat);
+        const copFaces = THREE.ShapeUtils.triangulateShape(copC, [innerC]);
+        if (copFaces.length > 0) {
+          const vertsAll = [...copC, ...innerC];
+          const cPos = [], cNorm = [], cUv = [], cIdx = [];
+          for (const v of vertsAll) {
+            cPos.push(v.x, deckY + 0.055, v.y);
+            cNorm.push(0, 1, 0);
+            cUv.push(v.x * 0.5, v.y * 0.5);
+          }
+          for (const [a, b, c] of copFaces) cIdx.push(a, c, b);
+          const cGeo = new THREE.BufferGeometry();
+          cGeo.setAttribute('position', new THREE.Float32BufferAttribute(cPos, 3));
+          cGeo.setAttribute('normal', new THREE.Float32BufferAttribute(cNorm, 3));
+          cGeo.setAttribute('uv', new THREE.Float32BufferAttribute(cUv, 2));
+          cGeo.setIndex(cIdx);
+          cGeo.computeBoundingSphere();
+          const cMesh = new THREE.Mesh(cGeo, poolDeckMat);
+          cMesh.receiveShadow = true;
+          cMesh.castShadow = true;
+          cMesh.renderOrder = 3;
+          coldLakeGroup.add(cMesh);
+        }
+
+        // Recessed aqua tiled pool inner walls & floor
+        const innerFaces = THREE.ShapeUtils.triangulateShape(innerC, []);
+        if (innerFaces.length > 0) {
+          const fPos = [], fNorm = [], fUv = [], fIdx = [];
+          const wPos = [], wNorm = [], wUv = [];
+          for (const v of innerC) {
+            fPos.push(v.x, floorY, v.y);
+            fNorm.push(0, 1, 0);
+            fUv.push(v.x * 0.4, v.y * 0.4);
+            wPos.push(v.x, waterY, v.y);
+            wNorm.push(0, 1, 0);
+            wUv.push(v.x * 0.08, v.y * 0.08);
+          }
+          for (const [a, b, c] of innerFaces) fIdx.push(a, c, b);
+          const fGeo = new THREE.BufferGeometry();
+          fGeo.setAttribute('position', new THREE.Float32BufferAttribute(fPos, 3));
+          fGeo.setAttribute('normal', new THREE.Float32BufferAttribute(fNorm, 3));
+          fGeo.setAttribute('uv', new THREE.Float32BufferAttribute(fUv, 2));
+          fGeo.setIndex(fIdx);
+          fGeo.computeBoundingSphere();
+          const fMesh = new THREE.Mesh(fGeo, poolBasinTileMat);
+          fMesh.receiveShadow = true;
+          fMesh.renderOrder = 2;
+          coldLakeGroup.add(fMesh);
+
+          // Inner recessed aqua tile walls around basin perimeter
+          const bWallPos = [], bWallNorm = [], bWallUv = [], bWallIdx = [];
+          for (let i = 0; i < nP; i++) {
+            const x0 = pool.pts[i * 2], z0 = pool.pts[i * 2 + 1];
+            const x1 = pool.pts[((i + 1) % nP) * 2], z1 = pool.pts[((i + 1) % nP) * 2 + 1];
+            const segL = Math.hypot(x1 - x0, z1 - z0);
+            if (segL < 0.05) continue;
+            const inNx = -(z1 - z0) / segL;
+            const inNz = (x1 - x0) / segL;
+            const vb = bWallPos.length / 3;
+            bWallPos.push(x0, floorY, z0, x1, floorY, z1, x1, deckY + 0.05, z1, x0, deckY + 0.05, z0);
+            bWallNorm.push(inNx, 0, inNz, inNx, 0, inNz, inNx, 0, inNz, inNx, 0, inNz);
+            bWallUv.push(0, 0, segL * 0.5, 0, segL * 0.5, 1, 0, 1);
+            bWallIdx.push(vb, vb + 1, vb + 2, vb, vb + 2, vb + 3, vb, vb + 2, vb + 1, vb, vb + 3, vb + 2);
+          }
+          if (bWallIdx.length > 0) {
+            const bwGeo = new THREE.BufferGeometry();
+            bwGeo.setAttribute('position', new THREE.Float32BufferAttribute(bWallPos, 3));
+            bwGeo.setAttribute('normal', new THREE.Float32BufferAttribute(bWallNorm, 3));
+            bwGeo.setAttribute('uv', new THREE.Float32BufferAttribute(bWallUv, 2));
+            bwGeo.setIndex(bWallIdx);
+            bwGeo.computeBoundingSphere();
+            const bwMesh = new THREE.Mesh(bwGeo, poolBasinTileMat);
+            bwMesh.receiveShadow = true;
+            bwMesh.renderOrder = 2;
+            coldLakeGroup.add(bwMesh);
+          }
+
+          // Bright sparkling turquoise pool water surface
+          const pwGeo = new THREE.BufferGeometry();
+          pwGeo.setAttribute('position', new THREE.Float32BufferAttribute(wPos, 3));
+          pwGeo.setAttribute('normal', new THREE.Float32BufferAttribute(wNorm, 3));
+          pwGeo.setAttribute('uv', new THREE.Float32BufferAttribute(wUv, 2));
+          pwGeo.setIndex(fIdx);
+          pwGeo.computeBoundingSphere();
+          const pwMesh = new THREE.Mesh(pwGeo, turquoisePoolWaterMat);
+          pwMesh.name = `coldlake-pool-water-${pool.osmId || ''}`;
+          pwMesh.receiveShadow = true;
+          pwMesh.renderOrder = 4;
+          coldLakeGroup.add(pwMesh);
+        }
+      }
+    }
+
+    root.add(coldLakeGroup);
+  }
+
+  // =========================================================================
+  // 3b-stadium. 26 MAY STADIUM GROUND SURFACES (`worldData.microFeatures.stadium26May`)
+  //   - Main FIFA Football Pitch (mowed stripes + full FIFA white markings)
+  //   - Brick-Red Oval Athletic Running Track (w/ innerHolePts cut cleanly + concentric lanes)
+  //   - Sky-Blue Inner Concrete/Rubber Apron between Track & Pitch
+  //   - SE Artificial-Turf Training Pitch (+ white football markings)
+  // =========================================================================
+  if (mf.stadium26May) {
+    const st = mf.stadium26May;
+    const linePos = [];
+    const lineNorm = [];
+    const lineUv = [];
+    const lineIdx = [];
+
+    function pushStadiumLineStrip(pts2D, lineW = 0.16, closed = false, yOff = 0.178) {
+      const raw = closed ? [...pts2D, pts2D[0]] : pts2D;
+      const { dense } = densifyPolyline(raw, 2.2);
+      if (dense.length < 2) return;
+      const hw = lineW * 0.5;
+      const baseV = linePos.length / 3;
+      const nPts = dense.length;
+      for (let i = 0; i < nPts; i++) {
+        const [x, z] = dense[i];
+        let tx = 0, tz = 0;
+        const pI = i > 0 ? i - 1 : closed ? nPts - 2 : -1;
+        const nI = i < nPts - 1 ? i + 1 : closed ? 1 : -1;
+        if (pI >= 0) {
+          const dx = x - dense[pI][0], dz = z - dense[pI][1], l = Math.hypot(dx, dz) || 1;
+          tx += dx / l; tz += dz / l;
+        }
+        if (nI >= 0) {
+          const dx = dense[nI][0] - x, dz = dense[nI][1] - z, l = Math.hypot(dx, dz) || 1;
+          tx += dx / l; tz += dz / l;
+        }
+        const tl = Math.hypot(tx, tz) || 1;
+        tx /= tl; tz /= tl;
+        const nx = -tz, nz = tx;
+        const lx = x + nx * hw, lz = z + nz * hw;
+        const rx = x - nx * hw, rz = z - nz * hw;
+        linePos.push(lx, terrain.getHeight(lx, lz) + yOff, lz, rx, terrain.getHeight(rx, rz) + yOff, rz);
+        lineNorm.push(0, 1, 0, 0, 1, 0);
+        lineUv.push(0, i * 0.25, 1, i * 0.25);
+        if (i > 0) {
+          const p = baseV + (i - 1) * 2;
+          const c = baseV + i * 2;
+          lineIdx.push(p, c, p + 1, p + 1, c, c + 1);
+        }
+      }
+    }
+
+    function pushStadiumSpotDisc(cx, cz, radius = 0.34, yOff = 0.179) {
+      const segs = 14;
+      const centerV = linePos.length / 3;
+      linePos.push(cx, terrain.getHeight(cx, cz) + yOff, cz);
+      lineNorm.push(0, 1, 0);
+      lineUv.push(0.5, 0.5);
+      for (let i = 0; i <= segs; i++) {
+        const a = (i / segs) * Math.PI * 2;
+        const px = cx + Math.cos(a) * radius;
+        const pz = cz + Math.sin(a) * radius;
+        linePos.push(px, terrain.getHeight(px, pz) + yOff, pz);
+        lineNorm.push(0, 1, 0);
+        lineUv.push(0.5 + Math.cos(a) * 0.5, 0.5 + Math.sin(a) * 0.5);
+      }
+      for (let i = 0; i < segs; i++) {
+        lineIdx.push(centerV, centerV + 1 + i + 1, centerV + 1 + i);
+      }
+    }
+
+    // Compute exact orthonormal OBB basis (long axis axL, short axis axW) from a 4-corner OSM pitch polygon
+    function computePitchOBB(flatPts) {
+      const p0 = [flatPts[0], flatPts[1]];
+      const p1 = [flatPts[2], flatPts[3]];
+      const p2 = [flatPts[4], flatPts[5]];
+      const p3 = [flatPts[6], flatPts[7]];
+      const cx = (p0[0] + p1[0] + p2[0] + p3[0]) * 0.25;
+      const cz = (p0[1] + p1[1] + p2[1] + p3[1]) * 0.25;
+      const d01x = p1[0] - p0[0], d01z = p1[1] - p0[1], l01 = Math.hypot(d01x, d01z) || 1;
+      const d12x = p2[0] - p1[0], d12z = p2[1] - p1[1], l12 = Math.hypot(d12x, d12z) || 1;
+      if (l01 >= l12) {
+        const axLx = d01x / l01, axLz = d01z / l01;
+        let axWx = d12x / l12, axWz = d12z / l12;
+        // Gram-Schmidt orthogonalize
+        const dot = axLx * axWx + axLz * axWz;
+        axWx -= axLx * dot; axWz -= axLz * dot;
+        const wl = Math.hypot(axWx, axWz) || 1;
+        return { cx, cz, lenM: l01, widM: l12, axLx, axLz, axWx: axWx / wl, axWz: axWz / wl };
+      }
+      const axLx = d12x / l12, axLz = d12z / l12;
+      let axWx = d01x / l01, axWz = d01z / l01;
+      const dot = axLx * axWx + axLz * axWz;
+      axWx -= axLx * dot; axWz -= axLz * dot;
+      const wl = Math.hypot(axWx, axWz) || 1;
+      return { cx, cz, lenM: l12, widM: l01, axLx, axLz, axWx: axWx / wl, axWz: axWz / wl };
+    }
+
+    function emitFIFAPitchMarkings(basis, insetL = 3.2, insetW = 2.8, lineW = 0.16, yOff = 0.178) {
+      const toW = (u, v) => [
+        basis.cx + basis.axLx * u + basis.axWx * v,
+        basis.cz + basis.axLz * u + basis.axWz * v,
+      ];
+      const halfL = Math.max(20, basis.lenM * 0.5 - insetL);
+      const halfW = Math.max(15, basis.widM * 0.5 - insetW);
+      const scale = Math.min(1.0, halfL / 52.5);
+
+      // 1. Outer touchlines & goal lines
+      pushStadiumLineStrip(
+        [toW(-halfL, -halfW), toW(halfL, -halfW), toW(halfL, halfW), toW(-halfL, halfW)],
+        lineW,
+        true,
+        yOff
+      );
+      // 2. Halfway line
+      pushStadiumLineStrip([toW(0, -halfW), toW(0, halfW)], lineW, false, yOff);
+      // 3. Center circle (R = 9.15m) + Center spot
+      const cRad = 9.15 * scale;
+      const ccPts = [];
+      for (let i = 0; i < 48; i++) {
+        const a = (i / 48) * Math.PI * 2;
+        ccPts.push(toW(Math.cos(a) * cRad, Math.sin(a) * cRad));
+      }
+      pushStadiumLineStrip(ccPts, lineW, true, yOff);
+      pushStadiumSpotDisc(basis.cx, basis.cz, 0.34, yOff + 0.002);
+
+      // 4. Both 18-yard Penalty Boxes (16.5m x 40.32m), 6-yard Goal Boxes (5.5m x 18.32m), Penalty Spots & Penalty Arcs
+      const penDepth = 16.5 * scale;
+      const penHalfW = Math.min(halfW - 1.5, 20.16 * scale);
+      const goalDepth = 5.5 * scale;
+      const goalHalfW = Math.min(halfW - 4.0, 9.16 * scale);
+      const penSpotDist = 11.0 * scale;
+      const arcR = 9.15 * scale;
+      const arcMaxAng = Math.acos(THREE.MathUtils.clamp((penDepth - penSpotDist) / arcR, -1, 1));
+
+      for (const endSign of [-1, 1]) {
+        const goalU = endSign * halfL;
+        const penU = endSign * (halfL - penDepth);
+        const boxU = endSign * (halfL - goalDepth);
+        const spotU = endSign * (halfL - penSpotDist);
+
+        // 18-yard penalty area
+        pushStadiumLineStrip(
+          [toW(goalU, -penHalfW), toW(penU, -penHalfW), toW(penU, penHalfW), toW(goalU, penHalfW)],
+          lineW,
+          false,
+          yOff
+        );
+        // 6-yard goal area
+        pushStadiumLineStrip(
+          [toW(goalU, -goalHalfW), toW(boxU, -goalHalfW), toW(boxU, goalHalfW), toW(goalU, goalHalfW)],
+          lineW,
+          false,
+          yOff
+        );
+        // Penalty spot
+        const [psx, psz] = toW(spotU, 0);
+        pushStadiumSpotDisc(psx, psz, 0.28, yOff + 0.002);
+
+        // Penalty arc ("D" outside the 18-yard box)
+        const arcPts = [];
+        const arcSegs = 16;
+        for (let s = 0; s <= arcSegs; s++) {
+          const ang = -arcMaxAng + (s / arcSegs) * (arcMaxAng * 2);
+          arcPts.push(toW(spotU - endSign * Math.cos(ang) * arcR, Math.sin(ang) * arcR));
+        }
+        pushStadiumLineStrip(arcPts, lineW, false, yOff);
+      }
+
+      // 5. All 4 Corner Arcs (R = 1.25m)
+      const cr = 1.25;
+      for (const su of [-1, 1]) {
+        for (const sv of [-1, 1]) {
+          const cPts = [];
+          for (let k = 0; k <= 8; k++) {
+            const a = (k / 8) * (Math.PI * 0.5);
+            cPts.push(toW(su * halfL - su * Math.cos(a) * cr, sv * halfW - sv * Math.sin(a) * cr));
+          }
+          pushStadiumLineStrip(cPts, lineW * 0.9, false, yOff);
+        }
+      }
+    }
+
+    const turfTex = safeTextures.materials?.stadiumPitchTurf || safeTextures.grass || null;
+
+    // 1. Main FIFA Football Pitch (`way/1474694417`, graded flat at 98.20m = Y 0.20m)
+    let mainPitchBasis = null;
+    if (st.mainPitch?.pts?.length >= 8) {
+      mainPitchBasis = computePitchOBB(st.mainPitch.pts);
+      pavedForecourtPolys.push(st.mainPitch.pts);
+
+      const mainPitchMat = makeSurfacePBRMat(
+        {
+          map: turfTex,
+          color: safeTextures.materials?.stadiumPitchTurf ? '#dbe6d4' : '#4b8d44',
+          metalness: 0.0,
+          polygonOffset: true,
+          polygonOffsetFactor: -1.65,
+          polygonOffsetUnits: -1.65,
+        },
+        'stadiumPitchTurf',
+        { fallbackKey: 'grass', normalScale: 0.55, fallbackRoughness: 0.90, envMapIntensity: 0.68 }
+      );
+      patchStadiumTurfShader(mainPitchMat, mainPitchBasis, {
+        stripeWidthM: 5.5,
+        stripeContrast: 0.072,
+        tag: 'mainpitch',
+      });
+
+      addDrapedPolygon(st.mainPitch.pts, mainPitchMat, 0.155, 0.10, 6.0, 3, [], 'stadium-main-fifa-pitch');
+      emitFIFAPitchMarkings(mainPitchBasis, 3.25, 2.85, 0.16, 0.178);
+    }
+
+    // 2. Brick-Red Oval Athletic Running Track (`way/957766430`) + Sky-Blue Inner Apron + Concentric White Lanes
+    if (st.runningTrack?.pts?.length >= 6 && mainPitchBasis) {
+      const rt = st.runningTrack;
+      const holePts = rt.innerHolePts && rt.innerHolePts.length >= 6 ? rt.innerHolePts : st.mainPitch.pts;
+      pavedForecourtPolys.push(rt.pts);
+
+      // A. Sky-blue inner concrete/rubber apron filling runningTrack minus mainPitch innerHolePts (visible in both D-zones & sidelines!)
+      addDrapedPolygon(rt.pts, trackBlueApronMat, 0.135, 0.18, 5.5, 2, [holePts], 'stadium-sky-blue-apron');
+
+      // B. Resample outer runningTrack contour smoothly (72 pts) and derive exact inner track edge strictly outside mainPitch!
+      const rawOuter2D = [];
+      for (let i = 0; i < rt.pts.length; i += 2) rawOuter2D.push([rt.pts[i], rt.pts[i + 1]]);
+      rawOuter2D.push(rawOuter2D[0]);
+      const { dense: denseClosed } = densifyPolyline(rawOuter2D, 5.5);
+      const outerLoop = denseClosed.slice(0, denseClosed.length - 1);
+
+      const pHalfL = mainPitchBasis.lenM * 0.5;
+      const pHalfW = mainPitchBasis.widM * 0.5;
+      const innerLoop = [];
+
+      for (let i = 0; i < outerLoop.length; i++) {
+        const [wx, wz] = outerLoop[i];
+        const dx = wx - mainPitchBasis.cx;
+        const dz = wz - mainPitchBasis.cz;
+        const u = dx * mainPitchBasis.axLx + dz * mainPitchBasis.axLz;
+        const v = dx * mainPitchBasis.axWx + dz * mainPitchBasis.axWz;
+
+        const straightCap = 53.5;
+        let iu = u;
+        let iv = v;
+        if (Math.abs(u) <= straightCap) {
+          // Along long straightaways: 2.65m brick-red track, leaving crisp ~0.8m sky-blue inner curb next to pitch!
+          const sV = v >= 0 ? 1 : -1;
+          iv = sV * Math.max(pHalfW + 0.72, Math.abs(v) - 2.65);
+        } else {
+          // Around semicircular/elliptical ends: smoothly widen to 6.4m track (leaving generous ~19m sky-blue D-aprons!)
+          const sU = u >= 0 ? 1 : -1;
+          const du = u - sU * straightCap;
+          const dv = v;
+          const dRad = Math.hypot(du, dv) || 1;
+          const endFactor = Math.pow(Math.abs(du) / dRad, 1.35);
+          const trackW = 2.65 + endFactor * 3.75; // 2.65m at shoulder -> 6.40m at curve apex
+          iu = u - (du / dRad) * trackW;
+          iv = v - (dv / dRad) * trackW;
+          // Hard guard: never cross inside mainPitch footprint (+0.65m sky-blue margin)
+          if (Math.abs(iu) < pHalfL + 0.65 && Math.abs(iv) < pHalfW + 0.65) {
+            const sV = v >= 0 ? 1 : -1;
+            iv = sV * (pHalfW + 0.68);
+          }
+        }
+        innerLoop.push([
+          mainPitchBasis.cx + mainPitchBasis.axLx * iu + mainPitchBasis.axWx * iv,
+          mainPitchBasis.cz + mainPitchBasis.axLz * iu + mainPitchBasis.axWz * iv,
+        ]);
+      }
+
+      const trackOuterFlat = pts2DToFlat(outerLoop);
+      const trackInnerFlat = pts2DToFlat(innerLoop);
+      addDrapedPolygon(
+        trackOuterFlat,
+        trackRedMat,
+        0.155,
+        0.16,
+        5.0,
+        3,
+        [trackInnerFlat],
+        'stadium-running-track-red'
+      );
+
+      // C. 6 Crisp Concentric White Running-Lane Lines + Start/Finish Line across the home straight
+      const laneFracs = [0.02, 0.215, 0.41, 0.605, 0.80, 0.985];
+      for (const f of laneFracs) {
+        const lanePts = outerLoop.map((op, i) => [
+          innerLoop[i][0] + (op[0] - innerLoop[i][0]) * f,
+          innerLoop[i][1] + (op[1] - innerLoop[i][1]) * f,
+        ]);
+        pushStadiumLineStrip(lanePts, 0.085, true, 0.174);
+      }
+      // Crisp white finish line across NW home straight
+      const toMainW = (u, v) => [
+        mainPitchBasis.cx + mainPitchBasis.axLx * u + mainPitchBasis.axWx * v,
+        mainPitchBasis.cz + mainPitchBasis.axLz * u + mainPitchBasis.axWz * v,
+      ];
+      pushStadiumLineStrip([toMainW(44.0, -37.55), toMainW(44.0, -40.55)], 0.22, false, 0.175);
+    }
+
+    // 3. SE Artificial-Turf Training Pitch (`way/957766431`, graded flat at 98.60m = Y 0.60m)
+    if (st.eastPitch?.pts?.length >= 8) {
+      const eastBasis = computePitchOBB(st.eastPitch.pts);
+      pavedForecourtPolys.push(st.eastPitch.pts);
+
+      const eastPitchMat = makeSurfacePBRMat(
+        {
+          map: turfTex,
+          color: safeTextures.materials?.stadiumPitchTurf ? '#cae0c2' : '#3d8642',
+          metalness: 0.0,
+          polygonOffset: true,
+          polygonOffsetFactor: -1.65,
+          polygonOffsetUnits: -1.65,
+        },
+        'stadiumPitchTurf',
+        { fallbackKey: 'grass', normalScale: 0.50, fallbackRoughness: 0.86, envMapIntensity: 0.70 }
+      );
+      patchStadiumTurfShader(eastPitchMat, eastBasis, {
+        stripeWidthM: 4.8,
+        stripeContrast: 0.055,
+        tag: 'eastpitch',
+      });
+
+      addDrapedPolygon(st.eastPitch.pts, eastPitchMat, 0.155, 0.11, 6.0, 3, [], 'stadium-east-training-pitch');
+      emitFIFAPitchMarkings(eastBasis, 2.8, 2.4, 0.15, 0.178);
+    }
+
+    // Emit ALL 26 May Stadium pitch markings + running-track lanes as ONE single merged mesh (1 draw call!)
+    if (lineIdx.length > 0) {
+      const lineGeo = new THREE.BufferGeometry();
+      lineGeo.setAttribute('position', new THREE.Float32BufferAttribute(linePos, 3));
+      lineGeo.setAttribute('normal', new THREE.Float32BufferAttribute(lineNorm, 3));
+      lineGeo.setAttribute('uv', new THREE.Float32BufferAttribute(lineUv, 2));
+      lineGeo.setIndex(lineIdx);
+      lineGeo.computeBoundingSphere();
+      const lineMesh = new THREE.Mesh(lineGeo, stadiumLineMat);
+      lineMesh.name = 'stadium-white-markings';
+      lineMesh.receiveShadow = true;
+      lineMesh.renderOrder = 5;
+      root.add(lineMesh);
+    }
+  }
+
   // =========================================================================
   // 3c. STRICTLY-GATED HILLSIDE STONE EMBANKMENTS (PASS 3)
   //     NEVER emits inside or within 2.5m of ANY other road, junction plaza,
@@ -2900,6 +5080,7 @@ export function buildRoadsAndWater(worldData, terrain, textures) {
   // =========================================================================
   function isClearForEmbankment(px, pz, selfRIdx) {
     if (isPointInAnyDrivableRoad(px, pz, selfRIdx, 2.5)) return false;
+    if (isInWaterPoly(px, pz, 2.5)) return false;
     for (let i = 0; i < pavedForecourtPolys.length; i++) {
       if (isInsideOrNearPoly(px, pz, pavedForecourtPolys[i], 2.5)) return false;
     }
@@ -2966,6 +5147,7 @@ export function buildRoadsAndWater(worldData, terrain, textures) {
 
   // Finalize all road/sidewalk/water/curb/paint buckets (ZERO gutter bucket!)
   const mEmbank = finalizeBucket(buckets.embankment, embankmentMat, 1, false);
+  const mCreekBed = finalizeBucket(buckets.creekBed, creekBedMat, 1, false);
   const mBasinWall = finalizeBucket(buckets.basinWall, basinStoneMat, 2, true);
   const mStream = finalizeBucket(buckets.stream, waterMat, 2, false);
   const mPath = finalizeBucket(buckets.parkPath, parkPathMat, 2, false);
@@ -2977,13 +5159,14 @@ export function buildRoadsAndWater(worldData, terrain, textures) {
   const mSidewalk = finalizeBucket(buckets.sidewalk, sidewalkMat, 7, false);
 
   if (mEmbank) mEmbank.name = 'road-embankments';
+  if (mCreekBed) mCreekBed.name = 'coldlake-creek-beds';
   if (mPlain) mPlain.name = 'roads-plain-asphalt';
   if (mPri) mPri.name = 'roads-primary';
   if (mPaint) mPaint.name = 'miner-plaza-markings';
   if (mCurb) mCurb.name = 'street-curbs';
   if (mSidewalk) mSidewalk.name = 'street-sidewalks';
 
-  [mEmbank, mBasinWall, mStream, mPath, mLocal, mPlain, mPri, mPaint, mCurb, mSidewalk].forEach(
+  [mEmbank, mCreekBed, mBasinWall, mStream, mPath, mLocal, mPlain, mPri, mPaint, mCurb, mSidewalk].forEach(
     (m) => m && root.add(m)
   );
 
@@ -3122,14 +5305,20 @@ export function buildRoadsAndWater(worldData, terrain, textures) {
     return false;
   }
 
-  // 1) Cast-iron circular manhole covers (~45 instances spaced ~32-48m along Rustaveli & Avaliani lanes)
-  const MANHOLE_TARGET = 45;
-  const manholeCorridors = sidewalkCandidates.filter(
+  // 1) Cast-iron circular manhole covers along Rustaveli, Avaliani & expanded eastern boulevards
+  const MANHOLE_TARGET = 62;
+  const origManholeCorridors = sidewalkCandidates.filter(
     (c) =>
       c.nameLow.includes('rustaveli') ||
       c.nameLow.includes('avaliani') ||
       c.roadId === 127168682
   );
+  const expManholeCorridors = sidewalkCandidates.filter(
+    (c) =>
+      !origManholeCorridors.includes(c) &&
+      (c.nameLow.includes('26 maisi') || c.nameLow.includes('ioseliani'))
+  );
+  const manholeCorridors = [...origManholeCorridors, ...expManholeCorridors];
 
   for (const cand of manholeCorridors) {
     if (manholePlacements.length >= MANHOLE_TARGET) break;
@@ -3180,6 +5369,7 @@ export function buildRoadsAndWater(worldData, terrain, textures) {
       if (isNearZebra(mx, mz, 4.8)) continue;
       if (isInsideMinerPlaza(mx, mz, -1.5)) continue;
       if (isInsideRoundaboutPlaza(mx, mz, -1.5)) continue;
+      if (isInsideSwStadiumRoundabout(mx, mz, 0.5)) continue;
       if (isTooCloseToList(manholePlacements, mx, mz, 22.0)) continue;
 
       const tx = tangents[i][0];
@@ -3195,15 +5385,21 @@ export function buildRoadsAndWater(worldData, terrain, textures) {
     }
   }
 
-  // 2) Roadside storm-drain cast-iron grates (~55 instances tucked cleanly at curb gutter edge halfW - 0.34m)
-  const DRAIN_TARGET = 55;
-  const drainCorridors = sidewalkCandidates.filter(
+  // 2) Roadside storm-drain cast-iron grates tucked cleanly at curb gutter edge halfW - 0.34m
+  const DRAIN_TARGET = 78;
+  const origDrainCorridors = sidewalkCandidates.filter(
     (c) =>
       c.nameLow.includes('rustaveli') ||
       c.nameLow.includes('avaliani') ||
       c.nameLow.includes('tsereteli') ||
       c.roadId === 127168682
   );
+  const expDrainCorridors = sidewalkCandidates.filter(
+    (c) =>
+      !origDrainCorridors.includes(c) &&
+      (c.nameLow.includes('26 maisi') || c.nameLow.includes('ioseliani'))
+  );
+  const drainCorridors = [...origDrainCorridors, ...expDrainCorridors];
 
   for (const cand of drainCorridors) {
     if (drainPlacements.length >= DRAIN_TARGET) break;
@@ -3257,6 +5453,7 @@ export function buildRoadsAndWater(worldData, terrain, textures) {
       if (roadId === 240137991 && gz < 115.5) continue;
       if (isInsideCrossingRoad(ex + outNx * 0.75, ez + outNz * 0.75, rIdx, tx, tz)) continue;
       if (isInsideMinerPlaza(gx, gz, 0.4) || isInsideRoundaboutPlaza(gx, gz, 0.4)) continue;
+      if (isInsideSwStadiumRoundabout(gx, gz, 0.6)) continue;
       if (isInsideTsereteliPad(gx, gz, 0.4) || isInsideImeretiPad(gx, gz, 0.4)) continue;
       if (isNearZebra(gx, gz, 4.5)) continue;
       if (isTooCloseToList(drainPlacements, gx, gz, 18.0)) continue;
@@ -3444,9 +5641,11 @@ export function buildRoadsAndWater(worldData, terrain, textures) {
   function isOnPavedForecourt(x, z) {
     if (isInsideMinerPlaza(x, z, 0)) return true;
     if (isInsideRoundaboutPlaza(x, z, 0)) return true;
+    if (isInsideSwStadiumRoundabout(x, z, 0)) return true;
     if (isInsideTsereteliPad(x, z, 0)) return true;
     if (isInsideImeretiPad(x, z, 0)) return true;
     if (pointInFlatPoly(x, z, minerDrivewayFlat)) return true;
+    if (isInWaterPoly(x, z, 1.2)) return true;
     for (let i = 0; i < pavedForecourtPolys.length; i++) {
       if (pointInFlatPoly(x, z, pavedForecourtPolys[i])) return true;
     }
@@ -3456,6 +5655,7 @@ export function buildRoadsAndWater(worldData, terrain, textures) {
   function isOnRoadway(x, z, pad = 0.5) {
     if (isInsideMinerPlaza(x, z, pad)) return true;
     if (isInsideRoundaboutPlaza(x, z, pad)) return true;
+    if (isInsideSwStadiumRoundabout(x, z, pad)) return true;
     if (isInsideTsereteliPad(x, z, pad)) return true;
     if (isInsideImeretiPad(x, z, pad)) return true;
     if (isInsideOrNearPoly(x, z, minerDrivewayFlat, pad)) return true;
@@ -3470,20 +5670,24 @@ export function buildRoadsAndWater(worldData, terrain, textures) {
     }
   }
 
-  // Consolidate identical-material static road, bridge, forecourt, water & crosswalk meshes
-  // into single BufferGeometries to slash draw calls from ~77 down to ~22 with zero visual changes!
+  // Consolidate identical-material static road, bridge, pier, stadium, forecourt, water & crosswalk meshes
+  // into single BufferGeometries to keep draw calls ultra-lean with zero visual changes!
   mergeStaticMeshesByMaterial(root);
 
   return {
     group: root,
     waterMat,
+    lakeWaterMat,
     poolWaterMat,
+    turquoisePoolWaterMat,
     update,
     roadSegments,
     getNearestRoad,
     isOnPavedForecourt,
+    isInWaterPoly,
     isInsideMinerPlaza,
     isInsideRoundaboutPlaza,
+    isInsideSwStadiumRoundabout,
     isInsideTsereteliPad,
     isInsideImeretiPad,
     isOnRoadway,
